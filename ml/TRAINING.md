@@ -8,13 +8,14 @@ Classes and order: `player goalkeeper referee ball`.
 ```bash
 git clone https://github.com/AtomScott/SoccerTrack-v2.git ~/SoccerTrack-v2
 cd ~/SoccerTrack-v2 && ./scripts/download.sh --dest ~/data/SoccerTrack-v2 --match <id>
-# pick matches that have mot/<id>/gt/gt.txt; keep one aside for validation
+# each match has a 4-minute clip with boxes (mot/<id>.txt + mot/clips/<id>.mp4, ~300 MB each).
+# Dataset split: train 118575 118576 118577 ..., val 117093. Accept the dataset terms on Hugging Face first.
 python ~/tactiq/ml/prepare_soccertrack.py --root ~/data/SoccerTrack-v2 --matches <train ids> \
     --out ~/data/football --split train --every 25
 python ~/tactiq/ml/prepare_soccertrack.py --root ~/data/SoccerTrack-v2 --matches <val id> \
     --out ~/data/football --split val --every 50
 ```
-Videos are 4K, so download only the MOT-annotated matches. Attribution goes to ATTRIBUTION.txt
+Download only the clips and box files, not the full-length videos (the whole dataset is ~145 GB). Attribution goes to ATTRIBUTION.txt
 and must also go in docs/MODELS.md and the app's credits.
 
 ## Step 2: our own footage (needed for ball, goalkeeper, referee)

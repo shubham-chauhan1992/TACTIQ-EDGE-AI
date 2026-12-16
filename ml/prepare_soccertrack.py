@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Turn SoccerTrack v2 MOT annotations into a COCO detection dataset for YOLOX.
 
-SoccerTrack v2 (CC BY 4.0, https://atomscott.github.io/SoccerTrack-v2/) ships 4K panoramic
-match videos and, for a subset of matches, MOTChallenge boxes in mot/<match>/gt/gt.txt:
-    frame, id, left, top, width, height, conf, class, visibility   (frame is 1-based)
+SoccerTrack v2 (CC BY 4.0, https://atomscott.github.io/SoccerTrack-v2/) ships, per match, a
+~4 minute panoramic clip (4096x1080, 25 fps) with MOT-style boxes. Two layouts are accepted:
+    Hugging Face layout: mot/<match>.txt  +  mot/clips/<match>.mp4
+        frame, id, left, top, width, height, -1, -1, -1, -1      (frame is 0-based)
+    MOTChallenge layout: mot/<match>/gt/gt.txt  +  videos/<match>*.mp4
+        frame, id, left, top, width, height, conf, class, visibility   (frame is 1-based)
+A visibility of -1 means "not given" and is kept.
 
 The videos are very wide, so each sampled frame is cut into overlapping tiles about the size
 of an iPhone wide shot. A box is kept in a tile when its centre is inside the tile; it is then
@@ -16,7 +20,6 @@ Example:
 Attribution (required by CC BY 4.0) is written to <out>/ATTRIBUTION.txt.
 """
 import argparse
-import configparser
 import json
 import os
 from collections import defaultdict
@@ -40,6 +43,14 @@ def parse_args():
     return p.parse_args()
 
 
+def find_sources(root, match):
+    flat_gt = os.path.join(root, "mot", f"{match}.txt")
+    flat_vid = os.path.join(root, "mot", "clips", f"{match}.mp4")
+    if os.path.exists(flat_gt) and os.path.exists(flat_vid):
+        return flat_gt, flat_vid, 1  # 0-based frames -> add 1 to match the 1-based reader
+    return os.path.join(root, "mot", str(match), "gt", "gt.txt"), find_video(root, match), 0
+
+
 def find_video(root, match):
     vids = sorted(f for f in os.listdir(os.path.join(root, "videos")) if f.startswith(str(match)) and f.endswith(".mp4"))
     if not vids:
@@ -47,17 +58,19 @@ def find_video(root, match):
     return os.path.join(root, "videos", vids[0])
 
 
-def load_gt(path, min_vis, class_map):
+def load_gt(path, min_vis, class_map, frame_offset=0):
     boxes = defaultdict(list)
     with open(path) as f:
         for line in f:
             v = line.strip().split(",")
             if len(v) < 6:
                 continue
-            frame = int(float(v[0]))
+            frame = int(float(v[0])) + frame_offset
             l, t, w, h = map(float, v[2:6])
-            cls = int(float(v[7])) if len(v) > 7 else 1
+            cls = int(float(v[7])) if len(v) > 7 and float(v[7]) >= 0 else 1
             vis = float(v[8]) if len(v) > 8 else 1.0
+            if vis < 0:
+                vis = 1.0  # -1 = not given
             if vis < min_vis or w <= 1 or h <= 1:
                 continue
             boxes[frame].append((l, t, w, h, class_map.get(cls, 0)))
@@ -88,11 +101,9 @@ def main():
     ann_id = max([x["id"] for x in coco["annotations"]], default=0)
 
     for match in a.matches:
-        mot = os.path.join(a.root, "mot", str(match))
-        ini = configparser.ConfigParser()
-        ini.read(os.path.join(mot, "seqinfo.ini"))
-        gt = load_gt(os.path.join(mot, "gt", "gt.txt"), a.min_visibility, class_map)
-        cap = cv2.VideoCapture(find_video(a.root, match))
+        gt_path, video_path, offset = find_sources(a.root, match)
+        gt = load_gt(gt_path, a.min_visibility, class_map, offset)
+        cap = cv2.VideoCapture(video_path)
         frame_no, kept = 0, 0
         while True:
             ok, img = cap.read()
