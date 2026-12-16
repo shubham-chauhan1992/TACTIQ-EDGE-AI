@@ -35,7 +35,6 @@ class Exp(BaseExp):
         self.input_size = (640, 640)
         self.test_size = (640, 640)
         self.multiscale_range = 3
-        self.random_size = None
 
         # Augmentation tuned for a fixed wide camera: no flips upside down, mild scale jitter.
         self.mosaic_prob = 1.0
