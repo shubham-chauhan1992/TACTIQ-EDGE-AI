@@ -1,4 +1,5 @@
 import CoreVideo
+import ImageIO
 import Foundation
 import TactiQCore
 
