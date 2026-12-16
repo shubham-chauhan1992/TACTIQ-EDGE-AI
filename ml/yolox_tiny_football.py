@@ -11,9 +11,8 @@ Data layout expected (made by prepare_soccertrack.py and merge_coco.py):
         annotations/instances_val2017.json
 
 Train (from the YOLOX source folder):
-    python tools/train.py -f <repo>/ml/yolox_tiny_football.py -d 1 -b 8 --fp16 -c yolox_tiny.pth
-On a 4 GB GPU (GTX 1650) use -b 8, or -b 4 if you run out of memory. If the loss turns
-into nan, drop --fp16 (GTX 16-series cards can be unstable in half precision).
+    python tools/train.py -f <repo>/ml/yolox_tiny_football.py -d 1 -b 8 -c yolox_tiny.pth
+On a 4 GB GTX 1650 use -b 8 (or -b 4 if out of memory) and no --fp16 (it fails on that card).
 """
 import os
 

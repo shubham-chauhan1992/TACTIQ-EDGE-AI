@@ -39,8 +39,8 @@ coremltools prints "Failed to load _MLModelProxy" on Linux; that is expected (it
 See TRAINING.md. Keep datasets under `~/data` inside Ubuntu (not under /mnt/c): it is much faster.
 
 ## Memory limits on a 4 GB card
-- Start with `-b 8 --fp16`. If you see "CUDA out of memory", use `-b 4`.
-- If the loss shows `nan`, remove `--fp16` (GTX 16-series cards can be unstable in half precision).
+- Use `-b 8` without `--fp16`: on the GTX 1650 half precision produced invalid values after ~20 iterations.
+  fp32 at batch 8 peaks at about 3.6 GB. If you see "CUDA out of memory", use `-b 4`.
 - Close games and browsers with hardware acceleration while training.
-- Expect a few hours for a 60-epoch run on a few thousand images. If that is too slow, the same
+- Measured: ~0.6 s per iteration, so a 60-epoch run on ~6,400 images takes 8-14 hours. If that is too slow, the same
   commands work unchanged on Google Colab.
