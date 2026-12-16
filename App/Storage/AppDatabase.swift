@@ -29,6 +29,32 @@ actor AppDatabase {
     func exportAllJSON() throws -> Data { try store.exportAllJSON() }
     func deleteAllData() throws { try store.deleteAllData() }
 
+    // MARK: Match preparation, calibration, reports
+    func saveFormation(teamID: UUID?, template: FormationTemplate) throws -> UUID {
+        try store.saveFormation(teamID: teamID, template: template)
+    }
+    func formation(id: UUID) throws -> SavedFormation? { try store.formation(id: id) }
+    func saveMatchPlan(matchID: UUID, formationID: UUID?, attacking: String?, defensive: String?,
+                       lineup: [LineupEntry], format: TeamFormat) throws {
+        try store.saveMatchPlan(matchID: matchID, formationID: formationID, attackingInstructions: attacking,
+                                defensiveInstructions: defensive, lineup: lineup, format: format)
+    }
+    func matchPlan(matchID: UUID) throws -> (formationID: UUID?, attacking: String?, defensive: String?, lineup: [LineupEntry]) {
+        try store.matchPlan(matchID: matchID)
+    }
+    func addMatchEvent(matchID: UUID, t: Double, kind: String, clock: String?) throws {
+        try store.addMatchEvent(matchID: matchID, tVideo: t, kind: kind, clock: clock)
+    }
+    func matchEvents(matchID: UUID) throws -> [MatchEventRecord] { try store.matchEvents(matchID: matchID) }
+    func saveCalibration(_ c: PitchCalibration, matchID: UUID, fromT: Double) throws {
+        try store.saveCalibration(c, matchID: matchID, fromT: fromT)
+    }
+    func pitchSamples(matchID: UUID) throws -> [PitchSample] { try store.pitchSamples(matchID: matchID) }
+    func saveReport(matchID: UUID, kind: String, content: Data) throws {
+        try store.saveReport(matchID: matchID, kind: kind, engineVersion: PostMatchReport.engineVersion, content: content)
+    }
+    func latestReport(matchID: UUID, kind: String) throws -> Data? { try store.latestReport(matchID: matchID, kind: kind) }
+
     // MARK: Tracking
     func createAnalysisSession(matchID: UUID, computeUnits: String?) throws -> UUID {
         try store.createAnalysisSession(matchID: matchID, detectorModelID: nil, computeUnits: computeUnits)

@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import CoreImage
+import ImageIO
 import TactiQCore
 import UIKit
 
@@ -41,6 +42,8 @@ final class CaptureController: NSObject, ObservableObject {
 
     @Published private(set) var status: Status = .idle
     @Published private(set) var recordingSeconds: Double = 0
+    /// Seconds on the match video timeline (continuous across segments).
+    @Published private(set) var timelineSeconds: Double = 0
     @Published private(set) var isLandscape = true
     @Published private(set) var activeDimensions: (width: Int, height: Int)?
     @Published private(set) var activeFPS: Double = 0
@@ -77,6 +80,24 @@ final class CaptureController: NSObject, ObservableObject {
     private var captureAngle: CGFloat = 0
     private var resumeAfterInterruption = false
     private var lastUIUpdate: Double = 0
+    /// Pending request for a still; served from the next camera frame, so no
+    /// camera buffer is held back from the capture pool.
+    private var stillRequest: ((UIImage?, Size2D?) -> Void)?   // capture-queue only
+
+    /// The next camera frame as an upright image, for the calibration screen.
+    /// Completion is called on the main thread (nil if the camera is not running).
+    func captureStill(completion: @escaping (UIImage?, Size2D?) -> Void) {
+        captureQueue.async { self.stillRequest = completion }
+    }
+
+    private func serveStill(_ pb: CVPixelBuffer, orientation: CGImagePropertyOrientation) {
+        guard let completion = stillRequest else { return }
+        stillRequest = nil
+        let ci = CIImage(cvPixelBuffer: pb).oriented(orientation)
+        let cg = CIContext().createCGImage(ci, from: ci.extent)
+        let size = Size2D(width: ci.extent.width, height: ci.extent.height)
+        DispatchQueue.main.async { completion(cg.map { UIImage(cgImage: $0) }, cg == nil ? nil : size) }
+    }
 
     // MARK: - Configuration
 
@@ -382,13 +403,15 @@ extension CaptureController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCap
                                            captureTime: pts.seconds, orientation: orientation))
         onAnalysisFrame?()
 
-        // 3. Throttled UI update (4 Hz).
+        // 3. Throttled UI update (4 Hz). Also keeps one recent frame for calibration stills.
         let now = pts.seconds
+        if stillRequest != nil { serveStill(pixelBuffer, orientation: orientation) }
         if now - lastUIUpdate > 0.25, let w = writer {
             lastUIUpdate = now
-            let d = w.duration, dropped = w.videoFramesDropped
+            let d = w.duration, dropped = w.videoFramesDropped, offset = timelineOffset
             DispatchQueue.main.async {
                 self.recordingSeconds = d
+                self.timelineSeconds = offset + d
                 self.writerDroppedFrames = dropped
             }
         }

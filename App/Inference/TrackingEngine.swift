@@ -8,6 +8,8 @@ import TactiQCore
 struct TrackedPerson: Identifiable, Equatable, Codable {
     let trackID: Int
     let box: BoundingBox
+    /// Foot point on the pitch in metres, when the pitch is calibrated.
+    let pitch: Point2D?
     let velocity: Point2D
     let label: DetectionClass
     let isPredicted: Bool
@@ -41,8 +43,11 @@ struct TrackingSnapshot: Equatable, Codable {
 struct BallObservationDTO: Equatable, Codable {
     let state: BallState
     let position: Point2D?
+    let pitch: Point2D?
     let confidence: Double
-    init(_ o: BallObservation) { state = o.state; position = o.position; confidence = o.confidence }
+    init(_ o: BallObservation, pitch: Point2D?) {
+        state = o.state; position = o.position; self.pitch = pitch; confidence = o.confidence
+    }
 }
 
 /// Tracking, ball tracking and team classification for one analysis stream.
@@ -73,7 +78,8 @@ final class TrackingEngine {
     func linkPlayer(_ playerID: UUID?, trackID: Int) { playerLinks[trackID] = playerID }
 
     func process(detections: [Detection], sourceSize: Size2D, t: Double,
-                 pixelBuffer: CVPixelBuffer, orientation: CGImagePropertyOrientation) -> TrackingSnapshot {
+                 pixelBuffer: CVPixelBuffer, orientation: CGImagePropertyOrientation,
+                 toPitch: ((Point2D) -> Point2D?)?) -> TrackingSnapshot {
         let tracks = tracker.update(detections: detections, at: t)
         let ballObs = ball.update(balls: detections.filter { $0.label == .ball }, at: t)
 
@@ -95,11 +101,11 @@ final class TrackingEngine {
 
         let people = tracks.map { tr -> TrackedPerson in
             let team = voter.team(for: tr.id)
-            return TrackedPerson(trackID: tr.id, box: tr.box, velocity: tr.velocity, label: tr.label, isPredicted: tr.state == .lost,
+            return TrackedPerson(trackID: tr.id, box: tr.box, pitch: toPitch?(tr.box.footPoint), velocity: tr.velocity, label: tr.label, isPredicted: tr.state == .lost,
                                  confidence: tr.confidence, team: team.cluster, teamConfidence: team.confidence,
                                  teamByCoach: team.source == .coach, playerID: playerLinks[tr.id])
         }
-        return TrackingSnapshot(t: t, sourceSize: sourceSize, people: people, ball: BallObservationDTO(ballObs),
+        return TrackingSnapshot(t: t, sourceSize: sourceSize, people: people, ball: BallObservationDTO(ballObs, pitch: ballObs.position.flatMap { toPitch?($0) }),
                                 teamModel: teamModelState, ourTeam: ourTeam)
     }
 
@@ -143,6 +149,28 @@ enum PixelSampler {
             guard bx >= 0, bx < w, by >= 0, by < h else { return (0, 0, 0) }
             let p = base + by * rowBytes + bx * 4
             return (p[2], p[1], p[0])
+        }
+    }
+}
+
+/// Low-resolution greyscale thumbnail (box-sampled) for camera-drift checks.
+enum Thumbnail {
+    static func grey(_ pb: CVPixelBuffer, orientation: CGImagePropertyOrientation, width: Int, height: Int) -> [Double]? {
+        let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
+        return PixelSampler.withSampler(pb, orientation: orientation) { sample in
+            var out = [Double](repeating: 0, count: width * height)
+            for ty in 0..<height {
+                for tx in 0..<width {
+                    var acc = 0.0
+                    for sy in 0..<3 { for sx in 0..<3 {
+                        let x = (tx * 3 + sx) * w / (width * 3), y = (ty * 3 + sy) * h / (height * 3)
+                        let (r, g, b) = sample(x, y)
+                        acc += 0.299 * Double(r) + 0.587 * Double(g) + 0.114 * Double(b)
+                    } }
+                    out[ty * width + tx] = acc / 9
+                }
+            }
+            return out
         }
     }
 }

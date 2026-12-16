@@ -15,7 +15,7 @@ struct RootView: View {
                     DashboardView().tabItem { Label("Dashboard", systemImage: "square.grid.2x2") }
                     TeamsView().tabItem { Label("Teams", systemImage: "person.3") }
                     RecordView().tabItem { Label("Record", systemImage: "video.circle") }
-                    RecordingsView().tabItem { Label("Matches", systemImage: "film.stack") }
+                    MatchesView().tabItem { Label("Matches", systemImage: "film.stack") }
                     SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }
                 }
                 .tint(Theme.accent)

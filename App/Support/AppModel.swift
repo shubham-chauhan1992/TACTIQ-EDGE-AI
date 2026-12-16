@@ -18,6 +18,8 @@ final class AppModel: ObservableObject {
     /// video and track is attached to a match.
     @Published var currentMatch: Match?
     @Published var ourTeamCluster: TeamCluster? { didSet { pipeline.setOurTeam(ourTeamCluster) } }
+    /// Coach's statement of which way their team attacks in the first half (set during calibration).
+    @Published var attacksRightFirstHalf = true
 
     @AppStorage("recordingQuality") var recordingQualityRaw = RecordingQuality.default.rawValue
     @AppStorage("cameraLens") var cameraLensRaw = CameraLens.wide.rawValue
@@ -137,6 +139,77 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: Match plan, events, calibration, reports
+
+    func formation(id: UUID) async -> SavedFormation? { try? await db?.formation(id: id) }
+
+    func matchPlan(for match: Match) async -> (formationID: UUID?, attacking: String?, defensive: String?, lineup: [LineupEntry])? {
+        try? await db?.matchPlan(matchID: match.id)
+    }
+
+    func saveMatchPlan(match: Match, template: FormationTemplate, attacking: String?, defensive: String?,
+                       lineup: [LineupEntry]) async -> Bool {
+        guard let db else { return false }
+        do {
+            let fid = try await db.saveFormation(teamID: match.teamID, template: template)
+            try await db.saveMatchPlan(matchID: match.id, formationID: fid, attacking: attacking, defensive: defensive,
+                                       lineup: lineup, format: match.format)
+            return true
+        } catch {
+            errorMessage = String(describing: error)
+            return false
+        }
+    }
+
+    func logEvent(_ kind: String, clock: String?) async {
+        guard let m = currentMatch, let db else { return }
+        let t = capture.timelineSeconds
+        try? await db.addMatchEvent(matchID: m.id, t: t, kind: kind, clock: clock)
+    }
+
+    func saveCalibration(_ c: PitchCalibration) async {
+        pipeline.applyCalibration(c)
+        guard let m = currentMatch, let db else { return }
+        do { try await db.saveCalibration(c, matchID: m.id, fromT: capture.timelineSeconds) } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Builds the post-match report from stored tracking data only.
+    func generateReport(for match: Match, attacksRightFirstHalf: Bool) async -> PostMatchReport? {
+        guard let db else { return nil }
+        do {
+            let samples = try await db.pitchSamples(matchID: match.id)
+            let events = try await db.matchEvents(matchID: match.id)
+            let plan = try await db.matchPlan(matchID: match.id)
+            var intended: FormationTemplate?
+            if let fid = plan.formationID { intended = try await db.formation(id: fid)?.template }
+            let team = teams.first { $0.id == match.teamID }
+            var names: [UUID: String] = [:]
+            if let team { for p in try await db.players(teamID: team.id) { names[p.id] = p.displayName } }
+            let dims = PitchDimensions.default(for: match.format)
+            let secondHalf = events.first { $0.kind == "secondHalfKickOff" }?.tVideo
+            let report = PostMatchReportBuilder.build(.init(
+                samples: samples, dimensions: pipeline.calibration?.dimensions ?? dims, format: match.format,
+                attacksRightFirstHalf: attacksRightFirstHalf, secondHalfStart: secondHalf,
+                intended: intended, playerNames: names))
+            let enc = JSONEncoder()
+            enc.dateEncodingStrategy = .iso8601
+            try await db.saveReport(matchID: match.id, kind: "fullTime", content: enc.encode(report))
+            return report
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    func savedReport(for match: Match) async -> PostMatchReport? {
+        guard let data = try? await db?.latestReport(matchID: match.id, kind: "fullTime") else { return nil }
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        return try? dec.decode(PostMatchReport.self, from: data)
+    }
+
     // MARK: Recordings
 
     private func persist(_ seg: MatchRecording) {
@@ -217,3 +290,4 @@ final class AppModel: ObservableObject {
         }
     }
 }
+

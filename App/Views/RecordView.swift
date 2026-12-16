@@ -12,6 +12,8 @@ struct RecordView: View {
     @State private var showStopConfirm = false
     @State private var showMatchSetup = false
     @State private var selectedTrack: TrackedPerson?
+    @State private var showCalibration = false
+    @State private var showPlan = false
     @State private var clock = MatchClock()
     @State private var now = Date()
     private let ticker = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
@@ -60,7 +62,19 @@ struct RecordView: View {
             VStack {
                 topBar
                 if pipeline.status.isReady, let snap = pipeline.snapshot {
-                    TeamSetupBanner(state: snap.teamModel, ourTeam: app.ourTeamCluster) { app.ourTeamCluster = $0 }
+                    HStack(alignment: .top) {
+                        TeamSetupBanner(state: snap.teamModel, ourTeam: app.ourTeamCluster) { app.ourTeamCluster = $0 }
+                        Spacer()
+                        if let cal = pipeline.calibration {
+                            TacticalPitchView(snapshot: snap, dims: cal.dimensions)
+                        }
+                    }
+                }
+                if pipeline.needsRecalibration {
+                    Button { showCalibration = true } label: {
+                        Label("The camera seems to have moved. Recalibrate the pitch.", systemImage: "scope")
+                    }
+                    .buttonStyle(.borderedProminent).tint(Theme.warning)
                 }
                 Spacer()
                 if !capture.isLandscape {
@@ -80,6 +94,8 @@ struct RecordView: View {
             Button("Stop recording", role: .destructive) { Task { await app.stopRecording() } }
         }
         .sheet(isPresented: $showMatchSetup) { MatchSetupView() }
+        .fullScreenCover(isPresented: $showCalibration) { CalibrationView() }
+        .sheet(isPresented: $showPlan) { if let m = app.currentMatch { MatchPlanView(match: m) } }
         .sheet(item: $selectedTrack) { TrackCorrectionView(person: $0) }
     }
 
@@ -131,6 +147,12 @@ struct RecordView: View {
                 .toggleStyle(.button).disabled(!pipeline.status.isReady)
             Button(clockButtonTitle) { advanceClock() }
                 .buttonStyle(.bordered).disabled(clock.period == .fullTime)
+            Button { showCalibration = true } label: {
+                Label(pipeline.calibration == nil ? "Calibrate" : "Recalibrate", systemImage: "scope")
+            }
+            .buttonStyle(.bordered).disabled(capture.status != .running && !isRecording)
+            Button { showPlan = true } label: { Label("Plan", systemImage: "rectangle.3.group") }
+                .buttonStyle(.bordered).disabled(app.currentMatch == nil)
             Spacer()
             Button {
                 if isRecording { showStopConfirm = true }
@@ -164,11 +186,16 @@ struct RecordView: View {
 
     private func advanceClock() {
         let t = Date().timeIntervalSince1970
+        let display = clock.display(at: t)
+        let event: String
         switch clock.period {
-        case .notStarted, .halfTime: try? clock.kickOff(at: t)
-        case .firstHalf, .secondHalf: try? clock.endPeriod(at: t)
-        case .fullTime: break
+        case .notStarted: event = "kickOff"; try? clock.kickOff(at: t)
+        case .halfTime: event = "secondHalfKickOff"; try? clock.kickOff(at: t)
+        case .firstHalf: event = "halfTime"; try? clock.endPeriod(at: t)
+        case .secondHalf: event = "fullTime"; try? clock.endPeriod(at: t)
+        case .fullTime: return
         }
+        Task { await app.logEvent(event, clock: display) }
     }
 }
 

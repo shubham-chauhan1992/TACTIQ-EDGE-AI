@@ -24,17 +24,17 @@ final class TrackRecorder {
         let u = UUID(); trackUUIDs[id] = u; return u
     }
 
-    func record(_ s: TrackingSnapshot, pitchPoint: (BoundingBox) -> Point2D?) {
+    func record(_ s: TrackingSnapshot) {
         for p in s.people {
             let u = uuid(forTrack: p.trackID)
             if firstSeen[p.trackID] == nil { firstSeen[p.trackID] = s.t }
             lastSeen[p.trackID] = s.t
             teams[p.trackID] = (Self.side(p.team, ours: s.ourTeam, label: p.label), p.teamConfidence)
-            samples.append(TrackSampleRow(trackUUID: u, t: s.t, box: p.box, pitch: pitchPoint(p.box),
+            samples.append(TrackSampleRow(trackUUID: u, t: s.t, box: p.box, pitch: p.pitch,
                                           velocity: p.velocity, confidence: p.confidence, isPredicted: p.isPredicted))
         }
         let ballBox = s.ball.position.map { BoundingBox(centerX: $0.x, centerY: $0.y, width: 1, height: 0) }
-        balls.append(BallSampleRow(t: s.t, box: ballBox, pitch: ballBox.flatMap(pitchPoint),
+        balls.append(BallSampleRow(t: s.t, box: ballBox, pitch: s.ball.pitch,
                                    confidence: s.ball.confidence, state: s.ball.state))
         if s.t - lastFlush >= 1 { flush(); lastFlush = s.t }
     }

@@ -127,11 +127,10 @@ final class AnalysisPipeline: ObservableObject {
                                   allowedFPS: policy.allowedFPS(thermal: thermal, meanInferenceMs: inference.mean))
             let t = frame.recordingTime ?? frame.captureTime
             let snap = tracking.process(detections: dets, sourceSize: size, t: t,
-                                        pixelBuffer: frame.pixelBuffer, orientation: frame.orientation)
-            if frame.recordingTime != nil, let recorder {
-                let mapper = pitchMapper
-                recorder.record(snap) { box in mapper?(box.footPoint) }
-            }
+                                        pixelBuffer: frame.pixelBuffer, orientation: frame.orientation,
+                                        toPitch: pitchMapper)
+            if frame.recordingTime != nil, let recorder { recorder.record(snap) }
+            checkDrift(frame, now: t0)
             DispatchQueue.main.async {
                 self.latest = result
                 self.snapshot = snap
@@ -192,6 +191,43 @@ final class AnalysisPipeline: ObservableObject {
     }
 
     func setPitchMapper(_ mapper: ((Point2D) -> Point2D?)?) { queue.async { self.pitchMapper = mapper } }
+
+    // MARK: Calibration and camera drift
+
+    @Published private(set) var calibration: PitchCalibration?
+    @Published private(set) var needsRecalibration = false
+    private var drift = CameraDriftMonitor(width: 64, height: 36)   // queue-confined
+    private var driftReferencePending = false                        // queue-confined
+    private var lastDriftCheck: Double = 0                           // queue-confined
+
+    /// Applies a calibration: pitch positions start flowing and the current
+    /// view becomes the reference for camera-movement detection.
+    func applyCalibration(_ c: PitchCalibration?) {
+        calibration = c
+        needsRecalibration = false
+        queue.async { [self] in
+            pitchMapper = c.map { cal in { cal.pitchPosition(ofImagePoint: $0) } }
+            drift = CameraDriftMonitor(width: 64, height: 36)
+            driftReferencePending = c != nil
+            lastDriftCheck = 0
+        }
+    }
+
+    private func checkDrift(_ frame: AnalysisFrame, now: Double) {
+        guard pitchMapper != nil else { return }
+        if driftReferencePending {
+            if let thumb = Thumbnail.grey(frame.pixelBuffer, orientation: frame.orientation, width: 64, height: 36) {
+                drift.setReference(thumb); driftReferencePending = false; lastDriftCheck = now
+            }
+            return
+        }
+        guard now - lastDriftCheck >= 10,
+              let thumb = Thumbnail.grey(frame.pixelBuffer, orientation: frame.orientation, width: 64, height: 36) else { return }
+        lastDriftCheck = now
+        if drift.needsRecalibration(thumb) {
+            DispatchQueue.main.async { self.needsRecalibration = true }
+        }
+    }
 
     // MARK: Benchmark
 
