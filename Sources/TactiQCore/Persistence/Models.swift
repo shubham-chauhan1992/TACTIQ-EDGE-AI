@@ -132,6 +132,8 @@ public struct MatchRecording: Identifiable, Codable, Equatable, Sendable {
     public var matchID: UUID?
     public var relativePath: String
     public var segmentIndex: Int
+    /// Where this segment starts on the match's continuous video timeline.
+    public var matchOffsetSeconds: Double
     public var startedAt: Date
     public var durationSeconds: Double?
     public var width: Int?
@@ -144,12 +146,12 @@ public struct MatchRecording: Identifiable, Codable, Equatable, Sendable {
     public var error: String?
 
     public init(id: UUID = UUID(), matchID: UUID? = nil, relativePath: String, segmentIndex: Int = 0,
-                startedAt: Date = Date(), durationSeconds: Double? = nil, width: Int? = nil,
+                matchOffsetSeconds: Double = 0, startedAt: Date = Date(), durationSeconds: Double? = nil, width: Int? = nil,
                 height: Int? = nil, fps: Double? = nil, codec: String? = nil,
                 quality: RecordingQuality? = nil, fileSizeBytes: Int64? = nil,
                 status: RecordingStatus = .recording, error: String? = nil) {
         self.id = id; self.matchID = matchID; self.relativePath = relativePath
-        self.segmentIndex = segmentIndex; self.startedAt = startedAt; self.durationSeconds = durationSeconds
+        self.segmentIndex = segmentIndex; self.matchOffsetSeconds = matchOffsetSeconds; self.startedAt = startedAt; self.durationSeconds = durationSeconds
         self.width = width; self.height = height; self.fps = fps; self.codec = codec; self.quality = quality
         self.fileSizeBytes = fileSizeBytes; self.status = status; self.error = error
     }

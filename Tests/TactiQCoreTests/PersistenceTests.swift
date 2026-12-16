@@ -117,3 +117,56 @@ final class PersistenceTests: XCTestCase {
         XCTAssertThrowsError(try s.db.query("SELECT * FROM teams WHERE id = ?", []))
     }
 }
+
+final class TrackingStoreTests: XCTestCase {
+    func testSessionTracksSamplesAndCoachOverridesSurviveModelUpdates() throws {
+        let s = try TactiQStore(db: SQLiteDatabase(path: ":memory:"))
+        let team = Team(name: "A"); try s.save(team)
+        let match = Match(teamID: team.id, opponent: "B"); try s.save(match)
+        let session = try s.createAnalysisSession(matchID: match.id, detectorModelID: nil, computeUnits: "cpuAndNeuralEngine")
+        let track = UUID()
+        try s.upsertTrack(id: track, sessionID: session, trackerID: 7, teamSide: .home, teamConfidence: 0.6, firstT: 0, lastT: 1)
+        try s.setTrackTeamByCoach(track, side: .away)
+        try s.upsertTrack(id: track, sessionID: session, trackerID: 7, teamSide: .home, teamConfidence: 0.9, firstT: 0, lastT: 5)
+        let stored = try XCTUnwrap(s.tracks(sessionID: session).first)
+        XCTAssertEqual(stored.teamSide, .away, "coach correction must win")
+        XCTAssertEqual(stored.teamSource, "coach")
+        XCTAssertEqual(stored.lastT, 5)
+        XCTAssertNil(stored.playerID, "tracks are anonymous until the coach links them")
+
+        let player = Player(teamID: team.id, firstName: "P"); try s.save(player)
+        try s.linkTrack(track, toPlayer: player.id)
+        XCTAssertEqual(try s.tracks(sessionID: session).first?.playerID, player.id)
+
+        var rows: [TrackSampleRow] = []
+        for i in 0..<100 {
+            let pitch: Point2D? = i % 2 == 0 ? Point2D(x: Double(i), y: 1) : nil
+            let box = BoundingBox(x: 0, y: 0, width: 10, height: 20)
+            rows.append(TrackSampleRow(trackUUID: track, t: Double(i) * 0.1, box: box, pitch: pitch,
+                                       velocity: .zero, confidence: 0.8, isPredicted: i == 98))
+        }
+        try s.insertTrackSamples(rows)
+        XCTAssertEqual(try s.rowCount("track_samples"), 100)
+        XCTAssertEqual(try s.pitchPositions(trackIDs: [track]).count, 49, "only observed samples with pitch coordinates")
+        XCTAssertEqual(try s.pitchPositions(trackIDs: [track], from: 0, to: 1).count, 6)
+
+        try s.insertBallSamples([BallSampleRow(t: 0, box: nil, pitch: nil, confidence: 0, state: .lost)], sessionID: session)
+        XCTAssertEqual(try s.rowCount("ball_samples"), 1)
+        try s.finishAnalysisSession(session, framesOffered: 10, framesAnalysed: 5, meanInferenceMs: 20, p95InferenceMs: 30)
+        XCTAssertEqual(try s.analysisSessions(matchID: match.id), [session])
+    }
+}
+
+final class TransactionTests: XCTestCase {
+    func testNestedTransactionsUseSavepoints() throws {
+        let db = try SQLiteDatabase(path: ":memory:")
+        try db.execute("CREATE TABLE t (v INTEGER NOT NULL)")
+        try db.transaction {
+            try db.run("INSERT INTO t VALUES (1)")
+            try db.batch("INSERT INTO t VALUES (?)", [[2], [3]])
+            // A failing inner batch rolls back only itself.
+            XCTAssertThrowsError(try db.batch("INSERT INTO t VALUES (?)", [[4], [SQLValue.null as Any as? Int]]))
+        }
+        XCTAssertEqual(try db.query("SELECT COUNT(*) AS n FROM t").first?.int("n"), 3)
+    }
+}

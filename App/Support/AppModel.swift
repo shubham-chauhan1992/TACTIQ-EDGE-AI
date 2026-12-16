@@ -14,6 +14,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var matches: [Match] = []
     @Published private(set) var recordings: [MatchRecording] = []
     @Published var errorMessage: String?
+    /// The match being recorded/analysed. Recording requires one so that every
+    /// video and track is attached to a match.
+    @Published var currentMatch: Match?
+    @Published var ourTeamCluster: TeamCluster? { didSet { pipeline.setOurTeam(ourTeamCluster) } }
 
     @AppStorage("recordingQuality") var recordingQualityRaw = RecordingQuality.default.rawValue
     @AppStorage("cameraLens") var cameraLensRaw = CameraLens.wide.rawValue
@@ -98,6 +102,39 @@ final class AppModel: ObservableObject {
 
     func save(_ match: Match) async {
         await perform { try await $0.save(match) }
+    }
+
+    // MARK: Match recording
+
+    func prepareMatch(team: Team, opponent: String, venue: String?) async {
+        let m = Match(teamID: team.id, opponent: opponent, venue: venue, kickoffAt: Date(),
+                      status: .planned, format: team.format, halfLengthMinutes: team.format == .sevenASide ? 25 : 45)
+        await save(m)
+        currentMatch = m
+        ourTeamCluster = nil
+    }
+
+    func startRecording() async {
+        guard var match = currentMatch, let db else { return }
+        capture.startRecording(matchID: match.id, quality: recordingQuality)
+        match.status = .live
+        match.updatedAt = Date()
+        currentMatch = match
+        await save(match)
+        if pipeline.status.isReady {
+            await pipeline.beginSession(matchID: match.id, db: db, computeUnits: computeUnits.displayName)
+        }
+    }
+
+    func stopRecording() async {
+        capture.stopRecording()
+        if let db { pipeline.endSession(db: db) }
+        if var match = currentMatch {
+            match.status = .completed
+            match.updatedAt = Date()
+            currentMatch = match
+            await save(match)
+        }
     }
 
     // MARK: Recordings

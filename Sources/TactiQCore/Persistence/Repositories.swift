@@ -190,13 +190,13 @@ public struct TactiQStore: Sendable {
 
     public func save(_ rec: MatchRecording) throws {
         try db.run("""
-            INSERT INTO match_recordings (id, match_id, relative_path, segment_index, started_at, duration_s,
-                width, height, fps, codec, quality, file_size_bytes, status, error)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            INSERT INTO match_recordings (id, match_id, relative_path, segment_index, match_offset_s, started_at,
+                duration_s, width, height, fps, codec, quality, file_size_bytes, status, error)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET duration_s=excluded.duration_s, width=excluded.width,
                 height=excluded.height, fps=excluded.fps, codec=excluded.codec, quality=excluded.quality,
                 file_size_bytes=excluded.file_size_bytes, status=excluded.status, error=excluded.error
-            """, [rec.id, rec.matchID, rec.relativePath, rec.segmentIndex, rec.startedAt, rec.durationSeconds,
+            """, [rec.id, rec.matchID, rec.relativePath, rec.segmentIndex, rec.matchOffsetSeconds, rec.startedAt, rec.durationSeconds,
                   rec.width, rec.height, rec.fps, rec.codec, rec.quality?.rawValue,
                   rec.fileSizeBytes, rec.status.rawValue, rec.error])
     }
@@ -226,6 +226,7 @@ public struct TactiQStore: Sendable {
               let status = r.string("status").flatMap(RecordingStatus.init(rawValue:)) else { return nil }
         return MatchRecording(id: id, matchID: r.uuid("match_id"), relativePath: path,
                               segmentIndex: r.int("segment_index") ?? 0,
+                              matchOffsetSeconds: r.double("match_offset_s") ?? 0,
                               startedAt: r.date("started_at") ?? Date(), durationSeconds: r.double("duration_s"),
                               width: r.int("width"), height: r.int("height"), fps: r.double("fps"),
                               codec: r.string("codec"),

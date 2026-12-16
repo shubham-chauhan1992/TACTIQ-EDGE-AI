@@ -145,15 +145,28 @@ public final class SQLiteDatabase: @unchecked Sendable {
         }
     }
 
+    private var transactionDepth = 0
+
+    /// Runs `body` in a transaction. Nested calls use savepoints, so a batch
+    /// write can be composed inside a larger transaction.
     public func transaction<T>(_ body: () throws -> T) throws -> T {
         lock.lock(); defer { lock.unlock() }
-        try execute("BEGIN IMMEDIATE")
+        let depth = transactionDepth
+        let savepoint = "sp\(depth)"
+        try execute(depth == 0 ? "BEGIN IMMEDIATE" : "SAVEPOINT \(savepoint)")
+        transactionDepth += 1
+        defer { transactionDepth -= 1 }
         do {
             let result = try body()
-            try execute("COMMIT")
+            try execute(depth == 0 ? "COMMIT" : "RELEASE \(savepoint)")
             return result
         } catch {
-            try? execute("ROLLBACK")
+            if depth == 0 {
+                try? execute("ROLLBACK")
+            } else {
+                try? execute("ROLLBACK TO \(savepoint)")
+                try? execute("RELEASE \(savepoint)")
+            }
             throw error
         }
     }

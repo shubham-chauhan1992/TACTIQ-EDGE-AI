@@ -33,7 +33,14 @@ final class AnalysisPipeline: ObservableObject {
     @Published private(set) var status: DetectorStatus = .notInstalled
     @Published private(set) var latest: FrameDetections?
     @Published private(set) var stats = PipelineStats()
-    @Published var isEnabled = true
+    @Published private(set) var snapshot: TrackingSnapshot?
+    @Published private(set) var isRecordingSession = false
+    @Published var isEnabled = true { didSet { let v = isEnabled; queue.async { self.enabledOnQueue = v } } }
+    private var enabledOnQueue = true                // queue-confined mirror of isEnabled
+    private let tracking = TrackingEngine()          // queue-confined
+    private var recorder: TrackRecorder?             // queue-confined
+    /// Image → pitch metres mapping, set by calibration (Milestone 4). Queue-confined.
+    private var pitchMapper: ((Point2D) -> Point2D?)?
 
     var policy = AdaptiveInferencePolicy(targetFPS: 10, minimumFPS: 2)
     private let queue = DispatchQueue(label: "tactiq.analysis", qos: .userInitiated)
@@ -58,6 +65,9 @@ final class AnalysisPipeline: ObservableObject {
         await MainActor.run { status = .loading }
         do {
             let d = try await PlayerDetector.load(url: url, computeUnits: computeUnits)
+            // Keep low-confidence people for ByteTrack's second association stage;
+            // only confirmed tracks are drawn, so these never appear on their own.
+            d.thresholds.player = 0.15
             queue.sync { detector = d }
             await MainActor.run { status = .ready(d.info) }
             return d.info
@@ -83,7 +93,7 @@ final class AnalysisPipeline: ObservableObject {
     /// Called from the capture queue for every frame; must be cheap.
     private func frameAvailable() {
         queue.async { [self] in
-            guard !busy, isEnabled, detector != nil, let source else { return }
+            guard !busy, enabledOnQueue, detector != nil, let source else { return }
             let now = CFAbsoluteTimeGetCurrent()
             let thermal = Self.currentThermalState()
             guard let interval = policy.minimumInterval(thermal: thermal, meanInferenceMs: inference.mean),
@@ -115,8 +125,16 @@ final class AnalysisPipeline: ObservableObject {
                                   framesOffered: counters?.offered ?? 0, framesDropped: counters?.dropped ?? 0,
                                   framesAnalysed: latency.totalCount, thermal: thermal,
                                   allowedFPS: policy.allowedFPS(thermal: thermal, meanInferenceMs: inference.mean))
+            let t = frame.recordingTime ?? frame.captureTime
+            let snap = tracking.process(detections: dets, sourceSize: size, t: t,
+                                        pixelBuffer: frame.pixelBuffer, orientation: frame.orientation)
+            if frame.recordingTime != nil, let recorder {
+                let mapper = pitchMapper
+                recorder.record(snap) { box in mapper?(box.footPoint) }
+            }
             DispatchQueue.main.async {
                 self.latest = result
+                self.snapshot = snap
                 self.stats = s
             }
         } catch {
@@ -125,6 +143,55 @@ final class AnalysisPipeline: ObservableObject {
             self.detector = nil
         }
     }
+
+    // MARK: Match sessions
+
+    /// Starts persisting tracks for a match (called when recording starts).
+    func beginSession(matchID: UUID, db: AppDatabase, computeUnits: String) async {
+        guard let id = try? await db.createAnalysisSession(matchID: matchID, computeUnits: computeUnits) else { return }
+        queue.async {
+            self.tracking.reset()
+            self.recorder = TrackRecorder(sessionID: id, db: db)
+        }
+        await MainActor.run { isRecordingSession = true }
+    }
+
+    func endSession(db: AppDatabase) {
+        queue.async { [self] in
+            guard let r = recorder else { return }
+            r.flush()
+            recorder = nil
+            let counters = source?.analysisFrames.counters
+            let analysed = latency.totalCount, mean = inference.mean, p95 = inference.p95
+            Task.detached {
+                try? await db.finishAnalysisSession(r.sessionID, offered: counters?.offered ?? 0,
+                                                    analysed: analysed, meanMs: mean, p95Ms: p95)
+            }
+        }
+        DispatchQueue.main.async { self.isRecordingSession = false }
+    }
+
+    // MARK: Coach corrections (never automatic)
+
+    func setTeam(_ cluster: TeamCluster?, forTrack id: Int, ourTeam: TeamCluster?) {
+        queue.async { [self] in
+            tracking.setTeamOverride(cluster, trackID: id)
+            if let cluster, let side = TrackRecorder.side(cluster, ours: ourTeam, label: .player) {
+                recorder?.coachSetTeam(trackID: id, side: side)
+            }
+        }
+    }
+
+    func setOurTeam(_ cluster: TeamCluster?) { queue.async { self.tracking.ourTeam = cluster } }
+
+    func link(trackID: Int, toPlayer playerID: UUID?) {
+        queue.async { [self] in
+            tracking.linkPlayer(playerID, trackID: trackID)
+            recorder?.coachLink(trackID: trackID, playerID: playerID)
+        }
+    }
+
+    func setPitchMapper(_ mapper: ((Point2D) -> Point2D?)?) { queue.async { self.pitchMapper = mapper } }
 
     // MARK: Benchmark
 

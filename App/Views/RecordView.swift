@@ -10,6 +10,8 @@ struct RecordView: View {
     @State private var permission: PermissionState = CameraPermissions.video
     @State private var showOverlay = true
     @State private var showStopConfirm = false
+    @State private var showMatchSetup = false
+    @State private var selectedTrack: TrackedPerson?
     @State private var clock = MatchClock()
     @State private var now = Date()
     private let ticker = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
@@ -52,11 +54,14 @@ struct RecordView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             CameraPreviewView(controller: capture).ignoresSafeArea()
-            if showOverlay, let latest = pipeline.latest, pipeline.status.isReady {
-                DetectionOverlay(frame: latest).ignoresSafeArea().allowsHitTesting(false)
+            if showOverlay, let snap = pipeline.snapshot, pipeline.status.isReady {
+                TrackingOverlay(snapshot: snap) { selectedTrack = $0 }.ignoresSafeArea()
             }
             VStack {
                 topBar
+                if pipeline.status.isReady, let snap = pipeline.snapshot {
+                    TeamSetupBanner(state: snap.teamModel, ourTeam: app.ourTeamCluster) { app.ourTeamCluster = $0 }
+                }
                 Spacer()
                 if !capture.isLandscape {
                     Label("Rotate the iPhone to landscape to record the whole pitch", systemImage: "rotate.right")
@@ -72,8 +77,10 @@ struct RecordView: View {
             .padding()
         }
         .confirmationDialog("Stop recording?", isPresented: $showStopConfirm) {
-            Button("Stop recording", role: .destructive) { capture.stopRecording() }
+            Button("Stop recording", role: .destructive) { Task { await app.stopRecording() } }
         }
+        .sheet(isPresented: $showMatchSetup) { MatchSetupView() }
+        .sheet(item: $selectedTrack) { TrackCorrectionView(person: $0) }
     }
 
     private var topBar: some View {
@@ -83,6 +90,12 @@ struct RecordView: View {
                     Circle().fill(isRecording ? Theme.danger : .gray).frame(width: 12, height: 12)
                     Text(isRecording ? "REC " + MatchClock.mmss(capture.recordingSeconds) : statusText)
                         .font(.headline.monospacedDigit())
+                }
+                Button {
+                    if !isRecording { showMatchSetup = true }
+                } label: {
+                    Text(app.currentMatch.map { "vs \($0.opponent)" } ?? "Set up match ›")
+                        .font(.subheadline.bold())
                 }
                 Text("Match " + clock.display(at: now.timeIntervalSince1970))
                     .font(.title2.monospacedDigit().bold())
@@ -121,7 +134,8 @@ struct RecordView: View {
             Spacer()
             Button {
                 if isRecording { showStopConfirm = true }
-                else { capture.startRecording(matchID: nil, quality: app.recordingQuality) }
+                else if app.currentMatch == nil { showMatchSetup = true }
+                else { Task { await app.startRecording() } }
             } label: {
                 ZStack {
                     Circle().stroke(.white, lineWidth: 4).frame(width: 76, height: 76)
@@ -173,7 +187,7 @@ struct PerformanceHUD: View {
                 Text(String(format: "Latency %.0f ms · p95 %.0f · model %.0f ms",
                             stats.meanLatencyMs, stats.p95LatencyMs, stats.meanInferenceMs))
                 if let l = latest {
-                    Text("\(l.players.count) people · ball " + (l.balls.isEmpty ? "not detected" : "detected"))
+                    Text("\(l.players.count) people detected · ball " + (l.balls.isEmpty ? "not detected" : "detected"))
                 }
                 Text("Frames analysed \(stats.framesAnalysed) · skipped \(stats.framesDropped)")
                 Text("Thermal: \(String(describing: stats.thermal))")

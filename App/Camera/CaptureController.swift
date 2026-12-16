@@ -8,7 +8,7 @@ import UIKit
 /// one camera buffer, so the pipeline keeps at most one waiting and one in flight.
 struct AnalysisFrame: @unchecked Sendable {
     let pixelBuffer: CVPixelBuffer
-    /// Seconds from the start of the current recording segment, or nil when not recording.
+    /// Seconds on the match video timeline (continuous across segments), or nil when not recording.
     let recordingTime: Double?
     /// Monotonic capture time in seconds.
     let captureTime: Double
@@ -70,6 +70,8 @@ final class CaptureController: NSObject, ObservableObject {
     private var writer: MovieWriter?
     private var currentSegment: MatchRecording?
     private var segmentCounter = 0
+    /// Match-timeline seconds covered by earlier segments of this recording.
+    private var timelineOffset: Double = 0
     private var pendingMatchID: UUID?
     private var pendingQuality: RecordingQuality = .default
     private var captureAngle: CGFloat = 0
@@ -213,6 +215,7 @@ final class CaptureController: NSObject, ObservableObject {
             pendingMatchID = matchID
             pendingQuality = quality
             segmentCounter = 0
+            timelineOffset = 0
             beginSegment()
         }
     }
@@ -239,7 +242,8 @@ final class CaptureController: NSObject, ObservableObject {
             try w.start()
             writer = w
             let seg = MatchRecording(id: id, matchID: pendingMatchID, relativePath: rel,
-                                     segmentIndex: segmentCounter, startedAt: Date(),
+                                     segmentIndex: segmentCounter, matchOffsetSeconds: timelineOffset,
+                                     startedAt: Date(),
                                      width: Int(dims.width), height: Int(dims.height),
                                      fps: 1 / device.activeVideoMinFrameDuration.seconds,
                                      codec: "hevc", quality: pendingQuality, status: .recording)
@@ -263,6 +267,7 @@ final class CaptureController: NSObject, ObservableObject {
         guard let w = writer, var seg = currentSegment else { return }
         writer = nil
         currentSegment = nil
+        timelineOffset += w.duration
         let dropped = w.videoFramesDropped
         w.finish { [weak self] result in
             seg.durationSeconds = w.duration
@@ -369,7 +374,7 @@ extension CaptureController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCap
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         var recTime: Double?
-        if let w = writer, w.startPTS.isValid { recTime = (pts - w.startPTS).seconds }
+        if let w = writer, w.startPTS.isValid { recTime = timelineOffset + (pts - w.startPTS).seconds }
         // Sensor buffers are landscape; 180° capture angle means the phone is
         // upside-down landscape, so the analysis image must be rotated.
         let orientation: CGImagePropertyOrientation = captureAngle == 180 ? .down : .up
