@@ -3,16 +3,17 @@
 Offline, on-device AI football coaching assistant for iPhone (target: iPhone 16 Pro).
 All recording, inference and analysis run on the phone; no network access is used.
 
-## Status: Milestone 1 (in progress)
+## Status: R1 (season start) in progress
 
 | Area | State |
 |---|---|
-| Engine package `TactiQCore` | Builds; 29 unit tests pass on Linux |
-| SQLite schema v1 (21 tables), export, delete-all | Done, tested |
-| Camera, landscape HEVC recording, interruption recovery | Written; needs Xcode/CI compile and on-device test |
-| Core ML detector pipeline + benchmark | Written; **no trained model yet, so detection shows as unavailable** |
-| Teams, players, coach ratings screens | Written |
-| Tracking, calibration, tactics, reports | Later milestones |
+| `TactiQCore` engine | 64 unit tests pass (Linux Docker and macOS CI) |
+| Camera, landscape HEVC recording, interruption recovery | Compiles in CI; needs on-device testing |
+| Core ML detector pipeline + benchmark | Compiles; **no trained model yet, so detection shows as unavailable** |
+| Tracking (ByteTrack + Kalman), ball tracker, kit-colour teams, coach corrections | Done in core + app |
+| Pitch calibration, live tactical pitch, camera-move warning | Done in core + app |
+| Formation builder, lineup, intended vs observed formation, heatmaps, post-match report | Done in core + app |
+| Live recommendations, half-time report, second-device view | Later milestones (see Technical Documentation) |
 
 ## Layout
 * `Sources/TactiQCore` – platform-independent engine (geometry, YOLOX decoding, NMS, performance policies, SQLite store)
