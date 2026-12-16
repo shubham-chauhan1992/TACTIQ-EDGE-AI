@@ -62,8 +62,8 @@ final class FramePreprocessor {
                                    rowBytes: CVPixelBufferGetBytesPerRow(src))
         var dstBuf = vImage_Buffer(data: dBase, height: vImagePixelCount(dh), width: vImagePixelCount(dw), rowBytes: dRow)
         let p = padValue
-        let fill: Pixel_8888 = (p, p, p, 255)   // BGRA bytes: grey, opaque
-        withUnsafePointer(to: fill) { _ = vImageBufferFill_ARGB8888(&dstBuf, $0, vImage_Flags(kvImageNoFlags)) }
+        let fill: [UInt8] = [p, p, p, 255]   // BGRA bytes: grey, opaque
+        _ = vImageBufferFill_ARGB8888(&dstBuf, fill, vImage_Flags(kvImageNoFlags))
 
         var region = vImage_Buffer(data: dBase + oy * dRow + ox * 4, height: vImagePixelCount(th),
                                    width: vImagePixelCount(tw), rowBytes: dRow)
@@ -76,8 +76,8 @@ final class FramePreprocessor {
             }
             var tmp = vImage_Buffer(data: scratch, height: vImagePixelCount(th), width: vImagePixelCount(tw), rowBytes: tw * 4)
             guard vImageScale_ARGB8888(&srcBuf, &tmp, nil, vImage_Flags(kvImageNoFlags)) == kvImageNoError else { return nil }
-            guard withUnsafePointer(to: fill, { vImageRotate90_ARGB8888(&tmp, &region, UInt8(kRotate180DegreesClockwise), $0,
-                                                                        vImage_Flags(kvImageNoFlags)) }) == kvImageNoError else { return nil }
+            guard vImageRotate90_ARGB8888(&tmp, &region, UInt8(kRotate180DegreesClockwise), fill,
+                                          vImage_Flags(kvImageNoFlags)) == kvImageNoError else { return nil }
         } else {
             guard vImageScale_ARGB8888(&srcBuf, &region, nil, vImage_Flags(kvImageNoFlags)) == kvImageNoError else { return nil }
         }
