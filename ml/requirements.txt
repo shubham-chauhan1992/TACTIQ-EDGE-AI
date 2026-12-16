@@ -1,0 +1,9 @@
+# Model training and conversion (run on a workstation, never on the phone).
+# YOLOX is Apache-2.0: https://github.com/Megvii-BaseDetection/YOLOX
+torch>=2.2,<2.6
+torchvision
+coremltools>=8.0
+numpy
+opencv-python-headless
+loguru
+# Install YOLOX from source:  pip install -v -e git+https://github.com/Megvii-BaseDetection/YOLOX.git#egg=yolox

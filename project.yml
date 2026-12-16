@@ -1,0 +1,74 @@
+# XcodeGen spec. Generate the Xcode project with:  xcodegen generate
+name: TactiQEdgeAI
+options:
+  bundleIdPrefix: com.tactiq
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+packages:
+  TactiQCore:
+    path: .
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""   # set your Apple Developer Team ID to run on a device
+targets:
+  TactiQEdgeAI:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - "**/*.md"
+    dependencies:
+      - package: TactiQCore
+    info:
+      path: App/Support/Info.plist
+      properties:
+        CFBundleDisplayName: TactiQ
+        UILaunchScreen: {}
+        UIRequiredDeviceCapabilities: [arm64, video-camera]
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIFileSharingEnabled: false
+        LSSupportsOpeningDocumentsInPlace: false
+        NSCameraUsageDescription: "TactiQ records your matches with the camera. Video stays on this iPhone and is never uploaded."
+        NSMicrophoneUsageDescription: "TactiQ records match audio with the video. Audio stays on this iPhone."
+        ITSAppUsesNonExemptEncryption: false
+    entitlements:
+      path: App/Support/TactiQEdgeAI.entitlements
+      properties:
+        com.apple.developer.default-data-protection: NSFileProtectionCompleteUntilFirstUserAuthentication
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tactiq.edgeai
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_PREVIEWS: YES
+  TactiQEdgeAITests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [AppTests]
+    dependencies:
+      - target: TactiQEdgeAI
+      - package: TactiQCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  TactiQEdgeAI:
+    build:
+      targets:
+        TactiQEdgeAI: all
+        TactiQEdgeAITests: [test]
+    test:
+      targets: [TactiQEdgeAITests]
