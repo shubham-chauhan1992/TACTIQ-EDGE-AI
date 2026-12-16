@@ -34,7 +34,9 @@ final class FramePreprocessor {
 
     func process(_ pixelBuffer: CVPixelBuffer, orientation: CGImagePropertyOrientation) -> Output? {
         guard let pool else { return nil }
-        let image = CIImage(cvPixelBuffer: pixelBuffer).oriented(orientation)
+        // Camera BGRA alpha is not meaningful: force opaque so padding never shows through.
+        let raw = CIImage(cvPixelBuffer: pixelBuffer).oriented(orientation)
+        let image = raw.settingAlphaOne(in: raw.extent)
         let src = Size2D(width: image.extent.width, height: image.extent.height)
         let lb = LetterboxTransform(sourceSize: src, inputSize: inputSize, alignment: alignment)
         let scaledH = src.height * lb.scale
