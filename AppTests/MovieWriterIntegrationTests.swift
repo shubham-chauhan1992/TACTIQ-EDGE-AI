@@ -66,8 +66,12 @@ final class MovieWriterIntegrationTests: XCTestCase {
         var pb: CVPixelBuffer?
         CVPixelBufferCreate(nil, 1920, 1080, kCVPixelFormatType_32BGRA,
                             [kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]] as CFDictionary, &pb)
+        let src = try XCTUnwrap(pb)
+        CVPixelBufferLockBaseAddress(src, [])
+        memset(CVPixelBufferGetBaseAddress(src)!, 0, CVPixelBufferGetDataSize(src))   // opaque-agnostic black frame
+        CVPixelBufferUnlockBaseAddress(src, [])
         let pre = FramePreprocessor(inputWidth: 640, inputHeight: 640, alignment: .topLeft)
-        let out = try XCTUnwrap(pre.process(try XCTUnwrap(pb), orientation: .up))
+        let out = try XCTUnwrap(pre.process(src, orientation: .up))
         XCTAssertEqual(CVPixelBufferGetWidth(out.buffer), 640)
         XCTAssertEqual(CVPixelBufferGetHeight(out.buffer), 640)
         XCTAssertEqual(out.letterbox.scale, 1.0 / 3.0, accuracy: 1e-9)
@@ -78,6 +82,10 @@ final class MovieWriterIntegrationTests: XCTestCase {
         let rowBytes = CVPixelBufferGetBytesPerRow(out.buffer)
         XCTAssertEqual(Int(base[639 * rowBytes]), 114, accuracy: 2)
         XCTAssertEqual(Int(base[10 * rowBytes]), 0, accuracy: 2)
+        XCTAssertEqual(Int(base[359 * rowBytes]), 0, accuracy: 2)
+        XCTAssertEqual(Int(base[361 * rowBytes]), 114, accuracy: 2)
+        let flipped = try XCTUnwrap(pre.process(src, orientation: .down))
+        XCTAssertEqual(flipped.letterbox, out.letterbox)
     }
 
     func testNoModelMeansDetectionUnavailable() async throws {
