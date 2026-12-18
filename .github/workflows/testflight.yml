@@ -29,7 +29,8 @@ concurrency:
 
 jobs:
   upload:
-    runs-on: macos-15
+    # App Store uploads need the iOS 26 SDK (Xcode 26) or later; from April 2027, iOS 27.
+    runs-on: macos-26
     env:
       BUNDLE_ID: ${{ vars.BUNDLE_ID || 'com.tactiq.edgeai' }}
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -61,9 +62,19 @@ jobs:
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey.p8"
           echo "ASC_KEY_PATH=$RUNNER_TEMP/keys/AuthKey.p8" >> "$GITHUB_ENV"
 
+      - name: Select newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          XC=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          case "$(xcodebuild -version | head -1 | awk '{print $2}')" in
+            2[6-9]*|[3-9]*) ;;
+            *) echo "::error::Xcode 26 or later is required for App Store uploads"; exit 1 ;;
+          esac
+
       - name: Generate Xcode project
         run: |
-          xcodebuild -version
           brew install xcodegen
           xcodegen generate
 
