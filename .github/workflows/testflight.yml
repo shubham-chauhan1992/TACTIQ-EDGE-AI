@@ -120,6 +120,18 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -60
           echo "Uploaded build $BUILD_NUMBER of $BUNDLE_ID. It appears in App Store Connect > TestFlight after processing."
 
+      - name: Collect distribution logs
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/distlogs"
+          find /var/folders -name '*.xcdistributionlogs' -maxdepth 6 -exec cp -R {} "$RUNNER_TEMP/distlogs/" \; 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: distribution-logs
+          path: ${{ runner.temp }}/distlogs
+          if-no-files-found: ignore
+
       - name: Remove API key
         if: always()
         run: rm -rf "$RUNNER_TEMP/keys"
