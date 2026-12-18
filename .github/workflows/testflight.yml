@@ -2,7 +2,7 @@ name: TestFlight upload
 
 # Builds a signed release of the app and uploads it to App Store Connect, where it
 # appears in TestFlight after Apple's processing (usually 5 to 30 minutes).
-# Run it by pushing a tag named testflight-<anything> (e.g. testflight-0.1.0-1), or by hand from
+# Run it by pushing the branch testflight-release or a tag named testflight-<anything>, or by hand from
 # GitHub > Actions > TestFlight upload > Run workflow (shown once this file is on the default branch).
 #
 # Needs these repository secrets (Settings > Secrets and variables > Actions):
@@ -21,6 +21,7 @@ on:
   workflow_dispatch:
   push:
     tags: ['testflight-*']
+    branches: ['testflight-release']
 
 concurrency:
   group: testflight
