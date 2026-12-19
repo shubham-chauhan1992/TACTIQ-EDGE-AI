@@ -24,7 +24,8 @@ final class AppModel: ObservableObject {
     @AppStorage("recordingQuality") var recordingQualityRaw = RecordingQuality.default.rawValue
     @AppStorage("cameraLens") var cameraLensRaw = CameraLens.wide.rawValue
     @AppStorage("recordAudio") var recordAudio = true
-    @AppStorage("computeUnits") var computeUnitsRaw = Int(MLComputeUnits.cpuAndNeuralEngine.rawValue)
+    // Default "All": fastest on iPhone 16 Pro in the 19 Dec benchmark (13.8 ms vs 17.9 ms CPU+NE).
+    @AppStorage("computeUnits") var computeUnitsRaw = Int(MLComputeUnits.all.rawValue)
 
     let capture = CaptureController()
     let pipeline = AnalysisPipeline()
@@ -39,7 +40,7 @@ final class AppModel: ObservableObject {
         set { cameraLensRaw = newValue.rawValue }
     }
     var computeUnits: MLComputeUnits {
-        MLComputeUnits(rawValue: computeUnitsRaw) ?? .cpuAndNeuralEngine
+        MLComputeUnits(rawValue: computeUnitsRaw) ?? .all
     }
 
     func start() async {
