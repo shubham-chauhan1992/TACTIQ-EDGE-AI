@@ -84,6 +84,7 @@ struct GoProRecordView: View {
     @ViewBuilder private var feedLine: some View {
         switch goPro.status {
         case .live:
+            Text(goPro.diagnostics).font(.caption2.monospaced()).foregroundStyle(.secondary)
             let size = goPro.frameSize.map { "\(Int($0.width))×\(Int($0.height)) · " } ?? ""
             Text(size + String(format: "Feed delay ≈ %.1f s (estimated)", goPro.estimatedDelay ?? 0)).font(.caption).foregroundStyle(.secondary)
         case .idle: Text("Feed off").font(.caption)
@@ -171,6 +172,7 @@ struct GoProConnectPanel: View {
                 }
             }
             Text("3. The feed starts by itself once the iPhone is on the GoPro's Wi-Fi.").font(.caption)
+            Text(goPro.diagnostics).font(.caption2.monospaced()).foregroundStyle(.secondary)
             HStack {
                 Button("Retry feed") { goPro.stop(); goPro.start() }.buttonStyle(.bordered)
                 if case let .noFeed(m) = goPro.status { Text(m).font(.caption).foregroundStyle(Theme.warning) }

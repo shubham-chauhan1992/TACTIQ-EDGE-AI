@@ -21,6 +21,8 @@ final class GoProFeed: NSObject, ObservableObject, AnalysisFrameSource, @uncheck
     /// Seconds of feed since analysis started; continues across reconnects (the match timeline in GoPro mode).
     @Published private(set) var timelineSeconds: Double = 0
     /// Analysis timeline running (set by the app at "Start analysis").
+    /// Counters for field debugging: UDP bytes, TS packets, frames decoded, decode errors.
+    @Published private(set) var diagnostics = "No data yet"
     @Published var isAnalysing = false { didSet { lock.withLock { analysing = isAnalysing } } }
 
     let analysisFrames = LatestValueSlot<AnalysisFrame>()
@@ -41,6 +43,8 @@ final class GoProFeed: NSObject, ObservableObject, AnalysisFrameSource, @uncheck
     private var timer: DispatchSourceTimer?
     private var reconnectAt: Double?           // queue-confined
     private var lastRequest: Double = 0        // queue-confined
+    private var lastKeepAlive: Double = 0      // queue-confined
+    private var bytesIn = 0, framesOut = 0, decodeErrors = 0   // queue-confined
     private let ci = CIContext()
     private var stillRequest: ((UIImage?, Size2D?) -> Void)?
 
@@ -50,8 +54,20 @@ final class GoProFeed: NSObject, ObservableObject, AnalysisFrameSource, @uncheck
         guard listener == nil else { return }
         status = .starting
         do {
-            let l = try NWListener(using: .udp, on: NWEndpoint.Port(rawValue: GoPro.previewPort)!)
+            let params = NWParameters.udp
+            params.allowLocalEndpointReuse = true
+            let l = try NWListener(using: params, on: NWEndpoint.Port(rawValue: GoPro.previewPort)!)
             l.newConnectionHandler = { [weak self] c in self?.receive(on: c) }
+            l.stateUpdateHandler = { [weak self] state in
+                guard let self else { return }
+                switch state {
+                case let .waiting(err), let .failed(err):
+                    DispatchQueue.main.async {
+                        self.status = .noFeed("Video port not ready (\(err.localizedDescription)). Allow Local Network for TactiQ in Settings › Privacy, then tap Retry feed.")
+                    }
+                default: break
+                }
+            }
             l.start(queue: queue)
             listener = l
         } catch {
@@ -83,15 +99,16 @@ final class GoProFeed: NSObject, ObservableObject, AnalysisFrameSource, @uncheck
     var hasFeed: Bool { status == .live }
 
     private func requestStream() {
-        // Port parameter: send the preview to our UDP port.
-        get(GoPro.previewStart + "?port=\(GoPro.previewPort)")
+        // Stop any half-started stream first, then start it towards our UDP port.
+        get(GoPro.previewStop) { [weak self] in self?.get(GoPro.previewStart + "?port=\(GoPro.previewPort)") }
     }
 
-    private func get(_ path: String) {
+    private func get(_ path: String, then next: (() -> Void)? = nil) {
         guard let url = URL(string: GoPro.baseURL + path) else { return }
         var r = URLRequest(url: url, timeoutInterval: 4)
         r.cachePolicy = .reloadIgnoringLocalCacheData
         URLSession.shared.dataTask(with: r) { [weak self] _, resp, err in
+            next?()
             guard let self, path.hasPrefix(GoPro.previewStart) else { return }
             if err != nil || (resp as? HTTPURLResponse)?.statusCode != 200 {
                 DispatchQueue.main.async {
@@ -105,7 +122,9 @@ final class GoProFeed: NSObject, ObservableObject, AnalysisFrameSource, @uncheck
 
     private func tick() {
         let now = CACurrentMediaTime()
-        get(GoPro.keepAlive)
+        if now - lastKeepAlive >= 3 { lastKeepAlive = now; get(GoPro.keepAlive) }
+        let d = "UDP \(bytesIn / 1024) KB · TS packets \(demuxer.packetsSeen) · video PID \(demuxer.videoPID.map(String.init) ?? "none") · frames \(framesOut) · decode errors \(decodeErrors) · gaps \(demuxer.discontinuities)"
+        DispatchQueue.main.async { self.diagnostics = d }
         if monitor.tick(at: now) {
             DispatchQueue.main.async { self.status = .noFeed("Feed lost. Reconnecting…") }
         }
@@ -135,6 +154,7 @@ final class GoProFeed: NSObject, ObservableObject, AnalysisFrameSource, @uncheck
     }
 
     private func handle(_ bytes: [UInt8], receivedAt: Double) {
+        bytesIn += bytes.count
         for au in demuxer.feed(bytes) { decode(au, receivedAt: receivedAt) }
     }
 
@@ -167,7 +187,8 @@ final class GoProFeed: NSObject, ObservableObject, AnalysisFrameSource, @uncheck
                                         sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 1,
                                         sampleSizeArray: &size, sampleBufferOut: &sample) == noErr, let sample else { return }
         VTDecompressionSessionDecodeFrame(decoder, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { [weak self] status, _, image, _, _ in
-            guard let self, status == noErr, let image else { return }
+            guard let self else { return }
+            guard status == noErr, let image else { self.queue.async { self.decodeErrors += 1 }; return }
             self.queue.async { self.decoded(image, receivedAt: receivedAt) }
         }
     }
@@ -202,6 +223,7 @@ final class GoProFeed: NSObject, ObservableObject, AnalysisFrameSource, @uncheck
 
     private func decoded(_ pb: CVPixelBuffer, receivedAt: Double) {
         let now = CACurrentMediaTime()
+        framesOut += 1
         // Timeline: advance by real elapsed time between frames, capped so a gap doesn't jump far.
         if let last = lastFrameClock { timelineBase += min(now - last, 1) }
         lastFrameClock = now

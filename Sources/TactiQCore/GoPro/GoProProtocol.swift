@@ -35,6 +35,8 @@ public enum GoPro {
 
     /// Turn the camera's Wi-Fi access point on or off (command 0x17).
     public static func apControl(on: Bool) -> [UInt8] { commandPacket(id: 0x17, params: [[on ? 1 : 0]]) }
+    /// BLE keep-alive (setting 91 = 66); stops the camera sleeping while connected.
+    public static let keepAlivePacket: [UInt8] = [0x03, 0x5B, 0x01, 0x42]
     /// Start or stop recording on the GoPro's own card (shutter, command 0x01).
     public static func shutter(on: Bool) -> [UInt8] { commandPacket(id: 0x01, params: [[on ? 1 : 0]]) }
 

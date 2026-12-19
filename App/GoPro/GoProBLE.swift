@@ -18,6 +18,8 @@ final class GoProBLE: NSObject, ObservableObject {
     private var chars: [String: CBCharacteristic] = [:]
     private var ssid: String?, password: String?
     private var wantScan = false
+    private var readRetries = 0
+    private var keepAlive: Timer?
 
     func scan() {
         wantScan = true
@@ -34,6 +36,7 @@ final class GoProBLE: NSObject, ObservableObject {
     }
 
     func disconnect() {
+        keepAlive?.invalidate(); keepAlive = nil
         if let camera { central?.cancelPeripheralConnection(camera) }
         camera = nil; chars = [:]; ssid = nil; password = nil
         state = .off
@@ -78,6 +81,12 @@ extension GoProBLE: CBCentralManagerDelegate {
 
     func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
         state = .connected(p.name ?? "GoPro")
+        readRetries = 0
+        // Keep the camera awake while we are connected (it otherwise powers off after its auto-off time).
+        keepAlive?.invalidate()
+        keepAlive = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            self?.write(GoPro.keepAlivePacket, to: GoPro.settings)
+        }
         p.discoverServices([CBUUID(string: GoPro.controlService), CBUUID(string: GoPro.wifiService)])
     }
 
@@ -86,7 +95,10 @@ extension GoProBLE: CBCentralManagerDelegate {
     }
 
     func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
+        keepAlive?.invalidate(); keepAlive = nil
         if case .off = state { return }
+        // Wi-Fi details already read stay usable: the feed runs over Wi-Fi, not Bluetooth.
+        if case .apOn = state { return }
         state = .failed("Bluetooth connection to the GoPro closed.")
     }
 }
@@ -108,7 +120,18 @@ extension GoProBLE: CBPeripheralDelegate {
     }
 
     func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
-        if let error { state = .failed("GoPro refused the request: \(error.localizedDescription)"); return }
+        if let error {
+            // The first read can fail while iOS is still pairing (insufficient encryption): retry a few times.
+            let isWiFi = [GoPro.wifiSSID.uppercased(), GoPro.wifiPassword.uppercased()].contains(c.uuid.uuidString.uppercased())
+            if isWiFi && readRetries < 10 {
+                readRetries += 1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak p] in p?.readValue(for: c) }
+                state = .connected("\(p.name ?? "GoPro") (waiting for pairing)")
+            } else {
+                state = .failed("GoPro refused the request: \(error.localizedDescription). Check the GoPro is in pairing mode.")
+            }
+            return
+        }
         guard let v = c.value else { return }
         switch c.uuid.uuidString.uppercased() {
         case GoPro.wifiSSID.uppercased(): ssid = String(data: v, encoding: .utf8); checkReady()

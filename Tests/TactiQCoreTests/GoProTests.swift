@@ -89,6 +89,7 @@ final class GoProTests: XCTestCase {
         XCTAssertEqual(GoPro.apControl(on: true), [0x03, 0x17, 0x01, 0x01])
         XCTAssertEqual(GoPro.apControl(on: false), [0x03, 0x17, 0x01, 0x00])
         XCTAssertEqual(GoPro.shutter(on: true), [0x03, 0x01, 0x01, 0x01])
+        XCTAssertEqual(GoPro.keepAlivePacket, GoPro.commandPacket(id: 0x5B, params: [[66]]))
         XCTAssertEqual(GoPro.parseResponse([0x02, 0x17, 0x00], expecting: 0x17), .success)
         XCTAssertEqual(GoPro.parseResponse([0x02, 0x17, 0x02], expecting: 0x17), .error(2))
         XCTAssertNil(GoPro.parseResponse([0x02, 0x01, 0x00], expecting: 0x17))
