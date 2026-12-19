@@ -24,3 +24,12 @@ Needs an imported detector model.
 15. Move the tripod slightly: within about 10 s the "camera seems to have moved" warning appears.
 16. Match plan: pick a formation, drag a position, assign players and subs, save. Reopen: everything is kept.
 17. Mark kick-off, half-time and second half with the clock button, then build the post-match report from the Matches tab: formation per half, width/depth/area, line gaps, heatmaps and linked players' sections appear, each value tagged observed or estimated.
+
+# On-device checklist (R1 additions, 19 Dec)
+
+18. Live suggestions: with calibration, kit colour chosen and kick-off marked, nothing appears for the first 5 minutes. After that, cards appear at most every 3 minutes; Dismiss keeps the same card away for 10 minutes; the status line says why suggestions are paused (under 70% tracked, camera moved, no pitch, no GoPro feed). Check each card's numbers against what you saw on the pitch.
+19. Settings › Live suggestions: switch a type off and change sensitivity; the change applies straight away. Cards and your Accept/Dismiss answers appear in the post-match report.
+20. 5-a-side: create a 5-a-side team, pick each preset (2-2, 1-2-1, 2-1-1, 1-1-2, 3-1), calibrate with the real pitch size (default 40 x 20 m). The report reads the shape as two lines. Updating from an earlier TestFlight build keeps existing teams and matches.
+21. Pitch check: point the camera away from the pitch for about 5 s: "No pitch in view" appears, boxes still show, the mini pitch stops updating, recording carries on. "Use anyway" hides it for the rest of the match.
+22. Second iPhone: on the recording iPhone switch on Settings › Second iPhone viewer › Share live view, tap Pair a viewer. On the second iPhone (same app) tap Use this iPhone as a viewer, pick the recording iPhone, enter the PIN. Check the summary updates about twice a second, cards arrive, Accept/Dismiss on the viewer closes the card on the recording iPhone, Revoke disconnects it, and no video appears. Try at 10, 30 and 50 m.
+23. GoPro HERO13: set the lens to Linear and turn on pairing on the GoPro. Record › GoPro (Beta) › Find GoPro, connect, accept the pairing prompt, join the GoPro's Wi-Fi in iPhone Settings with the shown password, come back. The feed and its estimated delay appear; calibrate from the GoPro image; Start analysis (optionally starts GoPro recording). Switch the GoPro off for 10 s: "No feed" shows, suggestions pause, and the feed comes back by itself when the GoPro is on again. Note FPS, delay and phone temperature over 20 minutes.
