@@ -33,7 +33,7 @@ struct ModelsView: View {
                 case let .failed(msg):
                     Text(msg).foregroundStyle(Theme.danger)
                 }
-                Button("Import model (.mlpackage)") { importing = true }
+                Button("Import model (.mlpackage folder)") { importing = true }
                 if ModelCatalog.locateDetector() == ModelCatalog.installedURL {
                     Button("Remove imported model", role: .destructive) { Task { await app.removeImportedModel() } }
                 }
@@ -74,7 +74,8 @@ struct ModelsView: View {
         }
         .navigationTitle("AI models")
         .fileImporter(isPresented: $importing,
-                      allowedContentTypes: [UTType(filenameExtension: "mlpackage") ?? .package,
+                      allowedContentTypes: [.folder, .package, .zip,
+                                            UTType(filenameExtension: "mlpackage") ?? .package,
                                             UTType(filenameExtension: "mlmodel") ?? .data],
                       allowsMultipleSelection: false) { result in
             if case let .success(urls) = result, let url = urls.first {
