@@ -71,6 +71,15 @@ struct RecordView: View {
                         }
                     }
                 }
+                if pipeline.status.isReady && !pipeline.pitchInView {
+                    HStack(spacing: 12) {
+                        Label("No pitch in view. Boxes are for reference only; shape and suggestions are paused. Recording continues.",
+                              systemImage: "eye.slash")
+                        Button("Use anyway") { pipeline.usePitchAnyway() }.buttonStyle(.borderedProminent)
+                    }
+                    .padding(10).background(Theme.warning.opacity(0.9), in: RoundedRectangle(cornerRadius: 10))
+                    .foregroundStyle(.black)
+                }
                 if pipeline.needsRecalibration {
                     Button { showCalibration = true } label: {
                         Label("The camera seems to have moved. Recalibrate the pitch.", systemImage: "scope")

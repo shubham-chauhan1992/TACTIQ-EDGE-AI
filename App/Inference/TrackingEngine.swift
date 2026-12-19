@@ -155,6 +155,22 @@ enum PixelSampler {
 
 /// Low-resolution greyscale thumbnail (box-sampled) for camera-drift checks.
 enum Thumbnail {
+    /// Point-sampled packed RGB, upright, for the pitch-in-view check.
+    static func rgb(_ pb: CVPixelBuffer, orientation: CGImagePropertyOrientation, width: Int, height: Int) -> [UInt8]? {
+        let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
+        return PixelSampler.withSampler(pb, orientation: orientation) { sample in
+            var out = [UInt8](repeating: 0, count: width * height * 3)
+            for ty in 0..<height {
+                for tx in 0..<width {
+                    let (r, g, b) = sample((tx * 2 + 1) * w / (width * 2), (ty * 2 + 1) * h / (height * 2))
+                    let i = (ty * width + tx) * 3
+                    out[i] = r; out[i + 1] = g; out[i + 2] = b
+                }
+            }
+            return out
+        }
+    }
+
     static func grey(_ pb: CVPixelBuffer, orientation: CGImagePropertyOrientation, width: Int, height: Int) -> [Double]? {
         let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
         return PixelSampler.withSampler(pb, orientation: orientation) { sample in

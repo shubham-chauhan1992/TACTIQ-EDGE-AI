@@ -126,9 +126,12 @@ final class AnalysisPipeline: ObservableObject {
                                   framesAnalysed: latency.totalCount, thermal: thermal,
                                   allowedFPS: policy.allowedFPS(thermal: thermal, meanInferenceMs: inference.mean))
             let t = frame.recordingTime ?? frame.captureTime
+            let pitchVisible = checkScene(frame, now: t0)
+            // With no pitch in view, boxes are still drawn but nothing is mapped onto the pitch,
+            // so shape, formation, heatmaps and suggestions are not fed.
             let snap = tracking.process(detections: dets, sourceSize: size, t: t,
                                         pixelBuffer: frame.pixelBuffer, orientation: frame.orientation,
-                                        toPitch: pitchMapper)
+                                        toPitch: pitchVisible ? pitchMapper : nil)
             if frame.recordingTime != nil, let recorder { recorder.record(snap) }
             checkDrift(frame, now: t0)
             DispatchQueue.main.async {
@@ -227,6 +230,38 @@ final class AnalysisPipeline: ObservableObject {
         if drift.needsRecalibration(thumb) {
             DispatchQueue.main.async { self.needsRecalibration = true }
         }
+    }
+
+    // MARK: Pitch in view
+
+    @Published private(set) var pitchInView = true
+    @Published private(set) var pitchOverride = false
+    private var scene = PitchSceneCheck()       // queue-confined
+    private var lastSceneCheck: Double = 0      // queue-confined
+
+    /// About once a second, checks the frame still shows a pitch (debounced ~5 s).
+    private func checkScene(_ frame: AnalysisFrame, now: Double) -> Bool {
+        guard now - lastSceneCheck >= 1 else { return scene.pitchInView }
+        lastSceneCheck = now
+        guard let rgb = Thumbnail.rgb(frame.pixelBuffer, orientation: frame.orientation, width: 64, height: 36) else {
+            return scene.pitchInView
+        }
+        let before = scene.pitchInView
+        let visible = scene.update(PitchSceneCheck.measure(rgb: rgb, width: 64, height: 36), at: now)
+        if visible != before { DispatchQueue.main.async { self.pitchInView = visible } }
+        return visible
+    }
+
+    /// Coach override for this match: treat the view as a pitch.
+    func usePitchAnyway() {
+        pitchOverride = true; pitchInView = true
+        queue.async { self.scene.overridden = true; _ = self.scene.update(.init(turfShare: 1, whiteLineRows: 0), at: 0) }
+    }
+
+    /// New match: forget the override.
+    func resetPitchCheck() {
+        pitchOverride = false; pitchInView = true
+        queue.async { self.scene = PitchSceneCheck() }
     }
 
     // MARK: Benchmark

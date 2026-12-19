@@ -119,6 +119,7 @@ final class AppModel: ObservableObject {
         await save(m)
         currentMatch = m
         ourTeamCluster = nil
+        pipeline.resetPitchCheck()
     }
 
     func startRecording() async {
@@ -203,7 +204,7 @@ final class AppModel: ObservableObject {
     private func feedSuggestions(_ snap: TrackingSnapshot) {
         guard capture.status == .recording else { return }
         suggestions.ingest(snap, ourTeam: ourTeamCluster, calibration: pipeline.calibration,
-                           cameraMoved: pipeline.needsRecalibration, pitchInView: true)
+                           cameraMoved: pipeline.needsRecalibration, pitchInView: pipeline.pitchInView)
     }
 
     func saveCalibration(_ c: PitchCalibration) async {
