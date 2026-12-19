@@ -5,6 +5,9 @@ public struct Migration: Sendable {
     public let version: Int
     public let name: String
     public let sql: String
+    /// Table rebuilds must run with foreign keys off (SQLite's documented
+    /// 12-step procedure), followed by a foreign key check before commit.
+    public var rebuildsTables = false
 }
 
 /// Schema for the whole product, created up-front so later milestones add
@@ -19,6 +22,7 @@ public struct Migration: Sendable {
 public enum TactiQSchema {
     public static let migrations: [Migration] = [
         Migration(version: 1, name: "initial_schema", sql: v1),
+        Migration(version: 2, name: "five_a_side_format", sql: v2, rebuildsTables: true),
     ]
 
     public static var latestVersion: Int { migrations.map(\.version).max() ?? 0 }
@@ -28,11 +32,50 @@ public enum TactiQSchema {
     public static func migrate(_ db: SQLiteDatabase) throws {
         let current = db.userVersion
         for m in migrations.sorted(by: { $0.version < $1.version }) where m.version > current {
+            if m.rebuildsTables { try db.execute("PRAGMA foreign_keys = OFF") }
+            defer { if m.rebuildsTables { try? db.execute("PRAGMA foreign_keys = ON") } }
             try db.transaction {
                 try db.execute(m.sql)
+                if m.rebuildsTables {
+                    let broken = try db.query("PRAGMA foreign_key_check")
+                    if !broken.isEmpty {
+                        throw SQLiteError(code: 787, message: "Migration \(m.version) left \(broken.count) broken foreign keys")
+                    }
+                }
                 try db.setUserVersion(m.version)
             }
         }
+    }
+
+    /// Format values allowed from schema v2.
+    static let formatCheckV1 = "CHECK (format IN ('sevenASide','elevenASide'))"
+    static let formatCheckV2 = "CHECK (format IN ('fiveASide','sevenASide','elevenASide'))"
+
+    /// v2: adds 5-a-side. SQLite cannot change a CHECK constraint in place, so
+    /// teams, formations and matches are rebuilt from their v1 definitions.
+    static var v2: String {
+        ["teams", "formations", "matches"].map { table -> String in
+            let create = createStatement(table, in: v1)
+                .replacingOccurrences(of: formatCheckV1, with: formatCheckV2)
+                .replacingOccurrences(of: "CREATE TABLE \(table) (", with: "CREATE TABLE \(table)_v2 (")
+            let indexes = v1.components(separatedBy: "\n")
+                .filter { $0.contains("CREATE INDEX") && $0.contains(" ON \(table)(") }
+                .joined(separator: "\n")
+            return """
+            \(create)
+            INSERT INTO \(table)_v2 SELECT * FROM \(table);
+            DROP TABLE \(table);
+            ALTER TABLE \(table)_v2 RENAME TO \(table);
+            \(indexes)
+            """
+        }.joined(separator: "\n")
+    }
+
+    /// The full `CREATE TABLE name (...);` statement for a table in a schema script.
+    static func createStatement(_ table: String, in sql: String) -> String {
+        guard let start = sql.range(of: "CREATE TABLE \(table) ("),
+              let end = sql.range(of: "\n);", range: start.upperBound..<sql.endIndex) else { return "" }
+        return String(sql[start.lowerBound..<end.upperBound])
     }
 
     public static let allTables: [String] = [

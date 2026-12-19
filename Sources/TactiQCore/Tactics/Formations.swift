@@ -52,6 +52,11 @@ public struct FormationTemplate: Codable, Sendable, Equatable, Identifiable {
         make("2-3-1", format: .sevenASide, roles: [["CB", "CB"], ["LM", "CM", "RM"], ["ST"]]),
         make("3-2-1", format: .sevenASide, roles: [["LB", "CB", "RB"], ["CM", "CM"], ["ST"]]),
         make("2-1-2-1", format: .sevenASide, roles: [["CB", "CB"], ["DM"], ["LM", "RM"], ["ST"]]),
+        make("2-2", format: .fiveASide, roles: [["LB", "RB"], ["LF", "RF"]]),
+        make("1-2-1", format: .fiveASide, roles: [["CB"], ["LM", "RM"], ["ST"]]),
+        make("2-1-1", format: .fiveASide, roles: [["LB", "RB"], ["CM"], ["ST"]]),
+        make("1-1-2", format: .fiveASide, roles: [["CB"], ["CM"], ["LF", "RF"]]),
+        make("3-1", format: .fiveASide, roles: [["LB", "CB", "RB"], ["ST"]]),
     ]
 
     public static func presets(for format: TeamFormat) -> [FormationTemplate] {

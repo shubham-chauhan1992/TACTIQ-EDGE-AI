@@ -1,10 +1,26 @@
 import Foundation
 
 public enum TeamFormat: String, Codable, CaseIterable, Sendable, Identifiable {
-    case sevenASide, elevenASide
+    case fiveASide, sevenASide, elevenASide
     public var id: String { rawValue }
-    public var playersOnPitch: Int { self == .sevenASide ? 7 : 11 }
-    public var displayName: String { self == .sevenASide ? "7-a-side" : "11-a-side" }
+    public var playersOnPitch: Int {
+        switch self { case .fiveASide: return 5; case .sevenASide: return 7; case .elevenASide: return 11 }
+    }
+    public var displayName: String {
+        switch self { case .fiveASide: return "5-a-side"; case .sevenASide: return "7-a-side"; case .elevenASide: return "11-a-side" }
+    }
+    /// Most lines the formation reader will split the outfield players into
+    /// (5-a-side is read as two lines: back and front).
+    public var maxFormationLines: Int {
+        switch self { case .fiveASide: return 2; case .sevenASide: return 3; case .elevenASide: return 4 }
+    }
+    /// Outfield players that must be tracked before a snapshot counts towards team shape.
+    public var minOutfieldForShape: Int {
+        switch self { case .fiveASide: return 3; case .sevenASide: return 4; case .elevenASide: return 7 }
+    }
+    public var defaultHalfLengthMinutes: Double {
+        switch self { case .fiveASide: return 20; case .sevenASide: return 25; case .elevenASide: return 45 }
+    }
 }
 
 public struct Team: Identifiable, Codable, Equatable, Sendable {

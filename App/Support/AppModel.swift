@@ -115,7 +115,7 @@ final class AppModel: ObservableObject {
 
     func prepareMatch(team: Team, opponent: String, venue: String?) async {
         let m = Match(teamID: team.id, opponent: opponent, venue: venue, kickoffAt: Date(),
-                      status: .planned, format: team.format, halfLengthMinutes: team.format == .sevenASide ? 25 : 45)
+                      status: .planned, format: team.format, halfLengthMinutes: team.format.defaultHalfLengthMinutes)
         await save(m)
         currentMatch = m
         ourTeamCluster = nil

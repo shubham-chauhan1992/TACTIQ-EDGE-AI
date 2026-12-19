@@ -89,8 +89,12 @@ public struct PitchDimensions: Codable, Sendable, Equatable {
     public static let sevenASide = PitchDimensions(length: 55, width: 36, centreCircleRadius: 5,
                                                    penaltyAreaDepth: 9, penaltyAreaWidth: 18)
 
+    /// Typical 5-a-side pitch; the coach enters the real size at calibration.
+    public static let fiveASide = PitchDimensions(length: 40, width: 20, centreCircleRadius: 3,
+                                                  penaltyAreaDepth: 6, penaltyAreaWidth: 12)
+
     public static func `default`(for format: TeamFormat) -> PitchDimensions {
-        format == .sevenASide ? .sevenASide : .elevenASide
+        switch format { case .fiveASide: return .fiveASide; case .sevenASide: return .sevenASide; case .elevenASide: return .elevenASide }
     }
 
     public func contains(_ p: Point2D, margin: Double = 3) -> Bool {

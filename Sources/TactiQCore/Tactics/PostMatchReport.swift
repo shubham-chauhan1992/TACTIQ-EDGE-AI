@@ -130,7 +130,7 @@ public enum PostMatchReportBuilder {
     static func analyseHalf(_ half: Int, samples: [PitchSample], frame: AttackFrame, format: TeamFormat,
                             intended: FormationTemplate?) -> HalfAnalysis {
         let d = frame.dimensions
-        let minOutfield = format == .sevenASide ? 4 : 7
+        let minOutfield = format.minOutfieldForShape
         // One snapshot per second: the latest position of each track in that second.
         let buckets = Dictionary(grouping: samples, by: { Int($0.t.rounded(.down)) })
         var smoother = FormationSmoother(window: .max)
@@ -147,7 +147,7 @@ public enum PostMatchReportBuilder {
             guard norm.count >= minOutfield else { continue }
             used += 1
             let metres = norm.map { Point2D(x: $0.x * d.length, y: $0.y * d.width) }
-            if let shape = TeamShape.measure(metres, maxLines: format == .sevenASide ? 3 : 4) {
+            if let shape = TeamShape.measure(metres, maxLines: format.maxFormationLines) {
                 widths.append(shape.width); depths.append(shape.depth); areas.append(shape.compactnessArea)
                 gaps.append(shape.lineGaps)
             }

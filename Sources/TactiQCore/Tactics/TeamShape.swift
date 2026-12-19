@@ -88,7 +88,7 @@ public enum LineClustering {
     /// reduce the spread enough to be worth it.
     public static func bestLines(depths: [Double], maxLines: Int = 4) -> Result {
         let n = depths.count
-        let minLines = n <= 4 ? 2 : 3
+        let minLines = min(n <= 4 ? 2 : 3, max(maxLines, 1))
         var best = cluster(depths, k: min(minLines, n))!
         if maxLines > minLines {
             for k in (minLines + 1)...maxLines where k <= n {
@@ -123,7 +123,7 @@ public struct FormationObservation: Sendable, Equatable, Codable {
                                intended: FormationTemplate?) -> FormationObservation? {
         guard positions.count >= 3 else { return nil }
         let metres = positions.map { Point2D(x: $0.x * dims.length, y: $0.y * dims.width) }
-        let lines = LineClustering.bestLines(depths: metres.map(\.x), maxLines: format == .sevenASide ? 3 : 4)
+        let lines = LineClustering.bestLines(depths: metres.map(\.x), maxLines: format.maxFormationLines)
         let name = lines.counts.map(String.init).joined(separator: "-")
 
         // Compare shapes independent of where the block sits: centre both on their centroid.

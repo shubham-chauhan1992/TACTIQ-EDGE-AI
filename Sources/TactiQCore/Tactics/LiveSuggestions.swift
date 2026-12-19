@@ -144,6 +144,10 @@ public struct ShapeSample: Sendable {
     public let swapSaving: [PlayerPair: Double]
     /// Own minus opponent outfield players in each third (defensive, middle, attacking).
     public let thirdBalance: [Int]
+    /// Own outfield players split into the plan's number of lines (only when at most one player is missing).
+    public var planReading: [Int]? = nil
+    /// Whether that reading matches the plan (allowing for one missing player); nil when not measurable.
+    public var planMatches: Bool? = nil
 
     public var observedName: String? { lineCounts.isEmpty ? nil : lineCounts.map(String.init).joined(separator: "-") }
     public var length: Double? { lineDepths.count >= 2 ? lineDepths.last! - lineDepths.first! : nil }
@@ -250,12 +254,17 @@ public struct LiveSuggestionEngine: Sendable {
         self.thresholds = .scaled(for: dimensions)
         if let intended {
             let xs = intended.slots.filter { $0.role != "GK" }.map { $0.x * dimensions.length }
-            intendedLineCounts = xs.count >= 2 ? LineClustering.bestLines(depths: xs, maxLines: Self.maxLines(format)).counts : nil
+            // The plan's own lines ("2-1-1") when its name describes them, else read from slot depths.
+            if !intended.lines.isEmpty && intended.lines.reduce(0, +) == xs.count {
+                intendedLineCounts = intended.lines
+            } else {
+                intendedLineCounts = xs.count >= 2 ? LineClustering.bestLines(depths: xs, maxLines: Self.maxLines(format)).counts : nil
+            }
         } else { intendedLineCounts = nil }
     }
 
     static func maxLines(_ f: TeamFormat) -> Int {
-        f.playersOnPitch <= 5 ? 2 : f.playersOnPitch <= 7 ? 3 : 4
+        f.maxFormationLines
     }
 
     /// Call at kick-off of each half. Cards are held back for the first 5 minutes.
@@ -333,7 +342,7 @@ public struct LiveSuggestionEngine: Sendable {
         if type.needsPlan && intended == nil { return "Needs a planned formation for this match." }
         if type == .playerOutOfPosition && linkedPlayers < 1 { return "Needs at least one player linked to a tracked player." }
         if type == .positionSwap && linkedPlayers < 2 { return "Needs at least two players linked to tracked players." }
-        if type == .defenceMidfieldGap && format.playersOnPitch <= 5 { return "5-a-side is read as two lines, so there is no midfield line." }
+        if type == .defenceMidfieldGap && format == .fiveASide { return "5-a-side is read as two lines, so there is no midfield line." }
         return nil
     }
 
@@ -384,8 +393,27 @@ public struct LiveSuggestionEngine: Sendable {
                 swaps[PlayerPair(a.0, b.0)] = now - swapped
             } }
         }
-        return ShapeSample(t: s.t, valid: true, trackedShare: s.trackedShare, lineCounts: lines.counts, lineDepths: lines.means,
-                           width: ys.max()! - ys.min()!, slotDistance: slotDistance, swapSaving: swaps, thirdBalance: balance)
+        var sample = ShapeSample(t: s.t, valid: true, trackedShare: s.trackedShare, lineCounts: lines.counts, lineDepths: lines.means,
+                                 width: ys.max()! - ys.min()!, slotDistance: slotDistance, swapSaving: swaps, thirdBalance: balance)
+        // Formation check: split into the plan's number of lines and compare counts.
+        if let planned = intendedLineCounts {
+            let total = planned.reduce(0, +), n = own.count
+            if n == total || n == total - 1, let r = LineClustering.cluster(own.map(\.position.x), k: planned.count) {
+                let variants = n == total ? [planned]
+                    : planned.indices.map { i -> [Int] in var v = planned; v[i] -= 1; return v }
+                // Forcing k lines always "finds" k lines; they only count if they are really apart.
+                let minGap = max(2, 4 * dimensions.length / 105)
+                let gaps = zip(r.means.dropFirst(), r.means).map { $0 - $1 }
+                if gaps.allSatisfy({ $0 >= minGap }) {
+                    sample.planReading = r.counts
+                    sample.planMatches = variants.contains(r.counts)
+                } else {
+                    sample.planReading = lines.counts
+                    sample.planMatches = false
+                }
+            }
+        }
+        return sample
     }
 
     /// Centroid and standard deviation along each axis.
@@ -453,9 +481,12 @@ public struct LiveSuggestionEngine: Sendable {
             guard let intended, let planned = intendedLineCounts else { return nil }
             let plannedName = planned.map(String.init).joined(separator: "-")
             guard let h = held(type, subject: "team", minutes: th.formationHeldMinutes, within: th.formationWindowMinutes, now: now,
-                               { $0.lineCounts != planned && !$0.lineCounts.isEmpty }) else { return nil }
-            let recent = samples.filter { $0.valid && $0.t >= h.from }.compactMap(\.observedName)
-            let common = Dictionary(grouping: recent, by: { $0 }).max { $0.value.count < $1.value.count }?.key ?? "?"
+                               { $0.planMatches == false }) else { return nil }
+            let total = planned.reduce(0, +)
+            let off = samples.filter { $0.valid && $0.t >= h.from && $0.planMatches == false }.compactMap(\.planReading)
+            let full = off.filter { $0.reduce(0, +) == total }
+            let names = (full.isEmpty ? off : full).map { $0.map(String.init).joined(separator: "-") }
+            let common = Dictionary(grouping: names, by: { $0 }).max { $0.value.count == $1.value.count ? $0.key > $1.key : $0.value.count < $1.value.count }?.key ?? "?"
             return card("team", h.from, h.confidence, title: "Playing \(common), not the planned \(intended.name)",
                         obs: "Your outfield players have lined up as \(common) for most of the last \(mins(h.from)) minutes. The plan reads as \(plannedName).",
                         action: "Remind the team of the \(intended.name) shape, or accept \(common) if it is working.",
@@ -474,7 +505,7 @@ public struct LiveSuggestionEngine: Sendable {
                         evidence: ["length": len, "threshold": limit])
 
         case .defenceMidfieldGap:
-            guard format.playersOnPitch > 5 else { return nil }
+            guard format != .fiveASide else { return nil }
             let limit = th.gapDistance * dist
             guard let h = held(type, subject: "defence-midfield", minutes: th.gapMinutes, now: now,
                                { ($0.defenceMidfieldGap ?? 0) > limit }) else { return nil }
