@@ -70,6 +70,11 @@ final class LiveSuggestionController: ObservableObject {
 
     func linkedPlayersCount() -> Int { lineupSlots.count }
 
+    /// Newest measured shape (for the viewer summary).
+    var latestSample: ShapeSample? { engine?.samples.last { $0.valid } }
+    var plannedFormationName: String? { intended?.name }
+    var half: Int { engine?.half ?? 0 }
+
     func unavailableReason(_ type: SuggestionType) -> String? {
         engine?.unavailableReason(type, linkedPlayers: lineupSlots.count)
             ?? (type.needsPlan && intended == nil ? "Needs a planned formation for this match." : nil)

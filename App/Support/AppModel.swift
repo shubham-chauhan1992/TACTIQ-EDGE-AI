@@ -31,6 +31,11 @@ final class AppModel: ObservableObject {
     let capture = CaptureController()
     let pipeline = AnalysisPipeline()
     let suggestions = LiveSuggestionController()
+    let viewerHost = ViewerHostService()
+    @AppStorage("viewerHostEnabled") var viewerHostEnabled = false {
+        didSet { viewerHostEnabled ? viewerHost.start() : viewerHost.stop() }
+    }
+    private var viewerTimer: AnyCancellable?
     private(set) var db: AppDatabase?
     private var snapshotFeed: AnyCancellable?
 
@@ -57,6 +62,7 @@ final class AppModel: ObservableObject {
             capture.onSegmentFinished = { [weak self] seg in self?.persist(seg) }
             pipeline.attach(to: capture)
             snapshotFeed = pipeline.$snapshot.compactMap { $0 }.sink { [weak self] snap in self?.feedSuggestions(snap) }
+            startViewerHost()
             await reload()
             launchState = .ready
             await reloadDetector()
@@ -180,6 +186,47 @@ final class AppModel: ObservableObject {
         case "halfTime", "fullTime": suggestions.endHalf()
         default: break
         }
+    }
+
+    // MARK: Second-iPhone viewer (Beta)
+
+    private func startViewerHost() {
+        viewerHost.onCardAnswer = { [weak self] id, accept in
+            guard let self else { return }
+            let t = self.capture.timelineSeconds
+            accept ? self.suggestions.accept(id, at: t) : self.suggestions.dismiss(id, at: t)
+        }
+        if viewerHostEnabled { viewerHost.start() }
+        // 2 Hz summaries, only while a paired viewer is connected.
+        viewerTimer = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect().sink { [weak self] _ in
+            guard let self, self.viewerHost.hasViewers else { return }
+            self.viewerHost.broadcast(self.viewerSnapshot())
+        }
+    }
+
+    /// Summary for the viewer, from measured data only.
+    func viewerSnapshot() -> ViewerSnapshot {
+        let sample = suggestions.latestSample
+        let dims = pipeline.calibration?.dimensions
+        var own: [Point2D] = [], opp: [Point2D] = []
+        if let snap = pipeline.snapshot, let dims, let ours = ourTeamCluster {
+            for p in snap.people where !p.isPredicted && p.label != .ball && p.label != .referee {
+                guard let pos = p.pitch, dims.contains(pos), let team = p.team else { continue }
+                let n = Point2D(x: pos.x / dims.length, y: pos.y / dims.width)
+                if team == ours { own.append(n) } else { opp.append(n) }
+            }
+        }
+        let recording = capture.status == .recording
+        let half = suggestions.half
+        let clock = recording ? "REC " + MatchClock.mmss(capture.timelineSeconds) + (half > 0 ? (half == 1 ? " · 1st half" : " · 2nd half") : "")
+                              : "Not recording"
+        return ViewerSnapshot(
+            t: capture.timelineSeconds, matchTitle: currentMatch.map { "vs \($0.opponent)" } ?? "No match set up",
+            clock: clock, isRecording: recording,
+            suggestionStatus: suggestions.blocker ?? suggestions.status.message ?? "Suggestions on",
+            plannedFormation: suggestions.plannedFormationName, observedFormation: sample?.observedName,
+            lengthMetres: sample?.length, widthMetres: sample?.width, defenceMidfieldGapMetres: sample?.defenceMidfieldGap,
+            trackedShare: sample?.trackedShare, own: own, opponents: opp, pitch: dims, openCard: suggestions.current)
     }
 
     // MARK: Live suggestions (Beta)

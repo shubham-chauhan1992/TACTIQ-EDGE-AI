@@ -46,6 +46,10 @@ targets:
         NSCameraUsageDescription: "TactiQ records your matches with the camera. Video stays on this iPhone and is never uploaded."
         NSMicrophoneUsageDescription: "TactiQ records match audio with the video. Audio stays on this iPhone."
         ITSAppUsesNonExemptEncryption: false
+        NSLocalNetworkUsageDescription: "TactiQ uses the local network only to show live match summaries on your paired second iPhone nearby. Nothing goes to the internet."
+        NSBonjourServices:
+          - _tactiq-view._tcp
+          - _tactiq-view._udp
     entitlements:
       path: App/Support/TactiQEdgeAI.entitlements
       properties:

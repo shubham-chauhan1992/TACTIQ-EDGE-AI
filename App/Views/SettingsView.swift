@@ -29,6 +29,7 @@ struct SettingsView: View {
                 Section("AI") {
                     NavigationLink("AI models and benchmark") { ModelsView() }
                     NavigationLink("Live suggestions (Beta)") { LiveSuggestionSettingsView() }
+                    NavigationLink("Second iPhone viewer (Beta)") { ViewerSettingsView() }
                 }
 
                 Section {

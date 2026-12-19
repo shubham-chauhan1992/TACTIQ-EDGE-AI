@@ -88,8 +88,8 @@ struct CalibrationView: View {
                 if taps[current] != nil { Button("Clear this point", role: .destructive) { taps[current] = nil; recompute() } }
             }
             Section("Pitch size (m)") {
-                Stepper("Length \(Int(length))", value: $length, in: 30...120, step: 1).onChange(of: length) { _ in recompute() }
-                Stepper("Width \(Int(width))", value: $width, in: 20...90, step: 1).onChange(of: width) { _ in recompute() }
+                Stepper("Length \(Int(length))", value: $length, in: 20...120, step: 1).onChange(of: length) { _ in recompute() }
+                Stepper("Width \(Int(width))", value: $width, in: 12...90, step: 1).onChange(of: width) { _ in recompute() }
             }
             Section("Direction") {
                 Picker("Your team attacks (1st half)", selection: $attacksRight) {
