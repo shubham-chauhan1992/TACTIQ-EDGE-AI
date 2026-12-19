@@ -206,13 +206,14 @@ public struct LiveSuggestionCard: Codable, Sendable, Equatable, Identifiable {
 }
 
 public enum SuggestionPauseReason: String, Codable, Sendable {
-    case lowTracking, cameraMoved, noPitch
+    case lowTracking, cameraMoved, noPitch, noFeed
 
     public var message: String {
         switch self {
         case .lowTracking: return "Paused: fewer than 70% of players are tracked."
         case .cameraMoved: return "Paused: the camera has moved. Recalibrate to resume."
         case .noPitch: return "Paused: no pitch in view."
+        case .noFeed: return "Paused: no video from the GoPro."
         }
     }
 }

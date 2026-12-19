@@ -70,6 +70,9 @@ final class LiveSuggestionController: ObservableObject {
 
     func linkedPlayersCount() -> Int { lineupSlots.count }
 
+    /// GoPro feed lost: show the pause. Missing snapshots already count against every rule.
+    func markNoFeed() { if engine != nil, status != .notStarted { status = .paused(.noFeed) } }
+
     /// Newest measured shape (for the viewer summary).
     var latestSample: ShapeSample? { engine?.samples.last { $0.valid } }
     var plannedFormationName: String? { intended?.name }

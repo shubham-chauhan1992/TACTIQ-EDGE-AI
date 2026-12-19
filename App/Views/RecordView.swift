@@ -20,6 +20,10 @@ struct RecordView: View {
     private let ticker = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
+        if app.useGoPro { GoProRecordView() } else { phoneCamera }
+    }
+
+    private var phoneCamera: some View {
         Group {
             switch permission {
             case .authorized: cameraScreen
@@ -92,8 +96,8 @@ struct RecordView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             if let card = suggestions.current {
                                 SuggestionCardView(card: card,
-                                                   onAccept: { suggestions.accept(card.id, at: capture.timelineSeconds) },
-                                                   onDismiss: { suggestions.dismiss(card.id, at: capture.timelineSeconds) })
+                                                   onAccept: { suggestions.accept(card.id, at: app.matchTime) },
+                                                   onDismiss: { suggestions.dismiss(card.id, at: app.matchTime) })
                             }
                             SuggestionStatusPill()
                         }
@@ -166,6 +170,9 @@ struct RecordView: View {
 
     private var bottomBar: some View {
         HStack(spacing: 16) {
+            if !isRecording {
+                Button("GoPro (Beta)") { app.useGoPro = true }.buttonStyle(.bordered)
+            }
             Toggle(isOn: $showOverlay) { Text("Boxes") }
                 .toggleStyle(.button).disabled(!pipeline.status.isReady)
             Button(clockButtonTitle) { advanceClock() }

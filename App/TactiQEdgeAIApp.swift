@@ -12,6 +12,8 @@ struct TactiQEdgeAIApp: App {
                 .environmentObject(app.capture)
                 .environmentObject(app.suggestions)
                 .environmentObject(app.viewerHost)
+                .environmentObject(app.goPro)
+                .environmentObject(app.goProBLE)
                 .preferredColorScheme(.dark)
                 .task { await app.start() }
         }

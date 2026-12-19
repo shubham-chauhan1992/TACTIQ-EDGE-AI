@@ -40,7 +40,7 @@ struct CalibrationView: View {
                 let d = PitchDimensions.default(for: app.currentMatch?.format ?? .elevenASide)
                 length = d.length; width = d.width
                 attacksRight = app.attacksRightFirstHalf
-                capture.captureStill { image = $0; imageSize = $1 }
+                app.captureStill { image = $0; imageSize = $1 }
             }
         }
     }
@@ -106,7 +106,7 @@ struct CalibrationView: View {
                 case let .failure(e)?:
                     Label(Self.describe(e), systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warning)
                 }
-                Button("Retake still") { capture.captureStill { image = $0; imageSize = $1 }; taps = [:]; result = nil }
+                Button("Retake still") { app.captureStill { image = $0; imageSize = $1 }; taps = [:]; result = nil }
             }
         }
     }

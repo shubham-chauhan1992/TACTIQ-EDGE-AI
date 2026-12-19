@@ -50,7 +50,7 @@ final class AnalysisPipeline: ObservableObject {
     private var latency = LatencyStats(capacity: 120)
     private var inference = LatencyStats(capacity: 120)
     private var rate = RollingRateMeter(window: 3)
-    private weak var source: CaptureController?
+    private weak var source: AnalysisFrameSource?
 
     // MARK: Model lifecycle
 
@@ -85,9 +85,13 @@ final class AnalysisPipeline: ObservableObject {
 
     // MARK: Frame flow
 
-    func attach(to capture: CaptureController) {
-        source = capture
-        capture.onAnalysisFrame = { [weak self] in self?.frameAvailable() }
+    func attach(to source: AnalysisFrameSource) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.source?.onAnalysisFrame = nil
+            self.source = source
+            source.onAnalysisFrame = { [weak self] in self?.frameAvailable() }
+        }
     }
 
     /// Called from the capture queue for every frame; must be cheap.

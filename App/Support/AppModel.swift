@@ -32,6 +32,23 @@ final class AppModel: ObservableObject {
     let pipeline = AnalysisPipeline()
     let suggestions = LiveSuggestionController()
     let viewerHost = ViewerHostService()
+    let goProBLE = GoProBLE()
+    let goPro = GoProFeed()
+    /// GoPro HERO13 as the analysis camera (Beta). The iPhone camera is not used meanwhile.
+    @Published var useGoPro = false {
+        didSet {
+            guard useGoPro != oldValue else { return }
+            if useGoPro {
+                capture.stopSession(); pipeline.attach(to: goPro); goPro.start()
+            } else {
+                goPro.stop(); goPro.isAnalysing = false; pipeline.attach(to: capture)
+            }
+        }
+    }
+    @Published private(set) var isGoProAnalysing = false
+
+    /// Seconds on the match timeline: the iPhone recording, or the GoPro feed in GoPro mode.
+    var matchTime: Double { useGoPro ? goPro.timelineSeconds : capture.timelineSeconds }
     @AppStorage("viewerHostEnabled") var viewerHostEnabled = false {
         didSet { viewerHostEnabled ? viewerHost.start() : viewerHost.stop() }
     }
@@ -176,7 +193,7 @@ final class AppModel: ObservableObject {
 
     func logEvent(_ kind: String, clock: String?) async {
         guard let m = currentMatch, let db else { return }
-        let t = capture.timelineSeconds
+        let t = matchTime
         try? await db.addMatchEvent(matchID: m.id, t: t, kind: kind, clock: clock)
         switch kind {
         case "kickOff":
@@ -193,13 +210,15 @@ final class AppModel: ObservableObject {
     private func startViewerHost() {
         viewerHost.onCardAnswer = { [weak self] id, accept in
             guard let self else { return }
-            let t = self.capture.timelineSeconds
+            let t = self.matchTime
             accept ? self.suggestions.accept(id, at: t) : self.suggestions.dismiss(id, at: t)
         }
         if viewerHostEnabled { viewerHost.start() }
         // 2 Hz summaries, only while a paired viewer is connected.
         viewerTimer = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect().sink { [weak self] _ in
-            guard let self, self.viewerHost.hasViewers else { return }
+            guard let self else { return }
+            if self.useGoPro && self.isGoProAnalysing && !self.goPro.hasFeed { self.suggestions.markNoFeed() }
+            guard self.viewerHost.hasViewers else { return }
             self.viewerHost.broadcast(self.viewerSnapshot())
         }
     }
@@ -216,17 +235,49 @@ final class AppModel: ObservableObject {
                 if team == ours { own.append(n) } else { opp.append(n) }
             }
         }
-        let recording = capture.status == .recording
+        let recording = capture.status == .recording || isGoProAnalysing
         let half = suggestions.half
-        let clock = recording ? "REC " + MatchClock.mmss(capture.timelineSeconds) + (half > 0 ? (half == 1 ? " · 1st half" : " · 2nd half") : "")
+        let clock = recording ? (useGoPro ? "GoPro " : "REC ") + MatchClock.mmss(matchTime) + (half > 0 ? (half == 1 ? " · 1st half" : " · 2nd half") : "")
                               : "Not recording"
         return ViewerSnapshot(
-            t: capture.timelineSeconds, matchTitle: currentMatch.map { "vs \($0.opponent)" } ?? "No match set up",
+            t: matchTime, matchTitle: currentMatch.map { "vs \($0.opponent)" } ?? "No match set up",
             clock: clock, isRecording: recording,
             suggestionStatus: suggestions.blocker ?? suggestions.status.message ?? "Suggestions on",
             plannedFormation: suggestions.plannedFormationName, observedFormation: sample?.observedName,
             lengthMetres: sample?.length, widthMetres: sample?.width, defenceMidfieldGapMetres: sample?.defenceMidfieldGap,
             trackedShare: sample?.trackedShare, own: own, opponents: opp, pitch: dims, openCard: suggestions.current)
+    }
+
+    // MARK: GoPro (Beta)
+
+    /// Starts match analysis on the GoPro feed. The GoPro records video on its own card.
+    func startGoProAnalysis(alsoRecordOnGoPro: Bool) async {
+        guard var match = currentMatch, let db else { return }
+        goPro.isAnalysing = true
+        isGoProAnalysing = true
+        if alsoRecordOnGoPro { goProBLE.shutter(true) }
+        match.status = .live; match.updatedAt = Date(); currentMatch = match
+        await save(match)
+        if pipeline.status.isReady {
+            await pipeline.beginSession(matchID: match.id, db: db, computeUnits: computeUnits.displayName + " · GoPro feed")
+        }
+    }
+
+    func stopGoProAnalysis(stopGoProRecording: Bool) async {
+        if stopGoProRecording { goProBLE.shutter(false) }
+        goPro.isAnalysing = false
+        isGoProAnalysing = false
+        if let db { pipeline.endSession(db: db) }
+        suggestions.endHalf()
+        if var match = currentMatch {
+            match.status = .completed; match.updatedAt = Date(); currentMatch = match
+            await save(match)
+        }
+    }
+
+    /// A still from whichever camera is in use, for calibration.
+    func captureStill(completion: @escaping (UIImage?, Size2D?) -> Void) {
+        if useGoPro { goPro.captureStill(completion: completion) } else { capture.captureStill(completion: completion) }
     }
 
     // MARK: Live suggestions (Beta)
@@ -249,7 +300,7 @@ final class AppModel: ObservableObject {
 
     /// Only snapshots from recorded frames are used, so times match the match timeline.
     private func feedSuggestions(_ snap: TrackingSnapshot) {
-        guard capture.status == .recording else { return }
+        guard capture.status == .recording || (useGoPro && isGoProAnalysing) else { return }
         suggestions.ingest(snap, ourTeam: ourTeamCluster, calibration: pipeline.calibration,
                            cameraMoved: pipeline.needsRecalibration, pitchInView: pipeline.pitchInView)
     }
@@ -257,7 +308,7 @@ final class AppModel: ObservableObject {
     func saveCalibration(_ c: PitchCalibration) async {
         pipeline.applyCalibration(c)
         guard let m = currentMatch, let db else { return }
-        do { try await db.saveCalibration(c, matchID: m.id, fromT: capture.timelineSeconds) } catch {
+        do { try await db.saveCalibration(c, matchID: m.id, fromT: matchTime) } catch {
             errorMessage = error.localizedDescription
         }
     }
