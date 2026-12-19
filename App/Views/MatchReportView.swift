@@ -96,6 +96,7 @@ struct ReportSections: View {
                 LabeledContent("Snapshots analysed", value: "\(h.snapshots)")
             }
         }
+        if let cards = report.suggestions { ReportSuggestionsSection(cards: cards) }
         Section("Team heatmap (your team)") {
             HeatmapView(heatmap: report.teamHeatmap, tint: TeamCluster.teamA.color)
         }

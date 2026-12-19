@@ -7,6 +7,7 @@ struct RecordView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var capture: CaptureController
     @EnvironmentObject var pipeline: AnalysisPipeline
+    @EnvironmentObject var suggestions: LiveSuggestionController
     @State private var permission: PermissionState = CameraPermissions.video
     @State private var showOverlay = true
     @State private var showStopConfirm = false
@@ -77,6 +78,19 @@ struct RecordView: View {
                     .buttonStyle(.borderedProminent).tint(Theme.warning)
                 }
                 Spacer()
+                if isRecording {
+                    HStack(alignment: .bottom) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let card = suggestions.current {
+                                SuggestionCardView(card: card,
+                                                   onAccept: { suggestions.accept(card.id, at: capture.timelineSeconds) },
+                                                   onDismiss: { suggestions.dismiss(card.id, at: capture.timelineSeconds) })
+                            }
+                            SuggestionStatusPill()
+                        }
+                        Spacer()
+                    }
+                }
                 if !capture.isLandscape {
                     Label("Rotate the iPhone to landscape to record the whole pitch", systemImage: "rotate.right")
                         .padding().background(.black.opacity(0.7), in: Capsule())

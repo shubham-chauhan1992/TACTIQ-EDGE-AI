@@ -103,6 +103,10 @@ final class LiveSuggestionTests: XCTestCase {
         let later = run(&e, from: 894, seconds: 300, own: own)
         XCTAssertEqual(later.map(\.type), [.stretched])
         XCTAssertEqual(e.cards.first?.status, .dismissed)
+
+        e.endHalf()
+        XCTAssertTrue(run(&e, from: 1300, seconds: 900, own: own).isEmpty, "nothing between halves")
+        XCTAssertEqual(e.status, .notStarted)
     }
 
     func testDisabledTypeNeverFiresAndSensitivityChangesThreshold() {

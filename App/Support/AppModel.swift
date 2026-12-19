@@ -1,3 +1,4 @@
+import Combine
 import CoreML
 import Foundation
 import SwiftUI
@@ -29,7 +30,9 @@ final class AppModel: ObservableObject {
 
     let capture = CaptureController()
     let pipeline = AnalysisPipeline()
+    let suggestions = LiveSuggestionController()
     private(set) var db: AppDatabase?
+    private var snapshotFeed: AnyCancellable?
 
     var recordingQuality: RecordingQuality {
         get { RecordingQuality(rawValue: recordingQualityRaw) ?? .default }
@@ -53,6 +56,7 @@ final class AppModel: ObservableObject {
             capture.onSegmentStarted = { [weak self] seg in self?.persist(seg) }
             capture.onSegmentFinished = { [weak self] seg in self?.persist(seg) }
             pipeline.attach(to: capture)
+            snapshotFeed = pipeline.$snapshot.compactMap { $0 }.sink { [weak self] snap in self?.feedSuggestions(snap) }
             await reload()
             launchState = .ready
             await reloadDetector()
@@ -132,6 +136,7 @@ final class AppModel: ObservableObject {
     func stopRecording() async {
         capture.stopRecording()
         if let db { pipeline.endSession(db: db) }
+        suggestions.endHalf()
         if var match = currentMatch {
             match.status = .completed
             match.updatedAt = Date()
@@ -166,6 +171,39 @@ final class AppModel: ObservableObject {
         guard let m = currentMatch, let db else { return }
         let t = capture.timelineSeconds
         try? await db.addMatchEvent(matchID: m.id, t: t, kind: kind, clock: clock)
+        switch kind {
+        case "kickOff":
+            await prepareSuggestions(for: m)
+            startSuggestionHalf(1, at: t)
+        case "secondHalfKickOff": startSuggestionHalf(2, at: t)
+        case "halfTime", "fullTime": suggestions.endHalf()
+        default: break
+        }
+    }
+
+    // MARK: Live suggestions (Beta)
+
+    private func prepareSuggestions(for m: Match) async {
+        guard let db else { return }
+        let plan = try? await db.matchPlan(matchID: m.id)
+        var intended: FormationTemplate?
+        if let fid = plan?.formationID { intended = try? await db.formation(id: fid)?.template }
+        var names: [UUID: String] = [:]
+        for p in (try? await db.players(teamID: m.teamID)) ?? [] { names[p.id] = p.displayName }
+        suggestions.prepare(match: m, db: db, intended: intended, lineup: plan?.lineup.filter { $0.role == .starter } ?? [],
+                            names: names)
+    }
+
+    private func startSuggestionHalf(_ half: Int, at t: Double) {
+        let dims = pipeline.calibration?.dimensions ?? PitchDimensions.default(for: currentMatch?.format ?? .elevenASide)
+        suggestions.startHalf(half, at: t, attacksRight: half == 1 ? attacksRightFirstHalf : !attacksRightFirstHalf, dims: dims)
+    }
+
+    /// Only snapshots from recorded frames are used, so times match the match timeline.
+    private func feedSuggestions(_ snap: TrackingSnapshot) {
+        guard capture.status == .recording else { return }
+        suggestions.ingest(snap, ourTeam: ourTeamCluster, calibration: pipeline.calibration,
+                           cameraMoved: pipeline.needsRecalibration, pitchInView: true)
     }
 
     func saveCalibration(_ c: PitchCalibration) async {
@@ -190,10 +228,11 @@ final class AppModel: ObservableObject {
             if let team { for p in try await db.players(teamID: team.id) { names[p.id] = p.displayName } }
             let dims = PitchDimensions.default(for: match.format)
             let secondHalf = events.first { $0.kind == "secondHalfKickOff" }?.tVideo
+            let cards = try await db.suggestions(matchID: match.id)
             let report = PostMatchReportBuilder.build(.init(
                 samples: samples, dimensions: pipeline.calibration?.dimensions ?? dims, format: match.format,
                 attacksRightFirstHalf: attacksRightFirstHalf, secondHalfStart: secondHalf,
-                intended: intended, playerNames: names))
+                intended: intended, playerNames: names, suggestions: cards))
             let enc = JSONEncoder()
             enc.dateEncodingStrategy = .iso8601
             try await db.saveReport(matchID: match.id, kind: "fullTime", content: enc.encode(report))

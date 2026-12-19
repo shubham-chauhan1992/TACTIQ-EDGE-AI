@@ -265,6 +265,13 @@ public struct LiveSuggestionEngine: Sendable {
         status = .warmingUp(secondsLeft: timings.quietStartOfHalf)
     }
 
+    /// Half-time or full-time: nothing is raised until the next `startHalf`.
+    public mutating func endHalf() {
+        halfStart = nil
+        samples.removeAll()
+        status = .notStarted
+    }
+
     /// Feed a snapshot. Snapshots closer than 2 s to the last one are ignored.
     /// Returns a new card when every gate allows one.
     public mutating func ingest(_ s: ShapeSnapshot) -> LiveSuggestionCard? {

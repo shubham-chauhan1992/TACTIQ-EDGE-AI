@@ -54,6 +54,11 @@ actor AppDatabase {
         try store.saveReport(matchID: matchID, kind: kind, engineVersion: PostMatchReport.engineVersion, content: content)
     }
     func latestReport(matchID: UUID, kind: String) throws -> Data? { try store.latestReport(matchID: matchID, kind: kind) }
+    func saveSuggestion(_ c: LiveSuggestionCard, matchID: UUID) throws { try store.saveSuggestion(c, matchID: matchID) }
+    func updateSuggestionStatus(id: UUID, status: SuggestionStatus, resolvedAt: Double?) throws {
+        try store.updateSuggestionStatus(id: id, status: status, resolvedAt: resolvedAt)
+    }
+    func suggestions(matchID: UUID) throws -> [LiveSuggestionCard] { try store.suggestions(matchID: matchID) }
 
     // MARK: Tracking
     func createAnalysisSession(matchID: UUID, computeUnits: String?) throws -> UUID {
