@@ -51,6 +51,8 @@ public struct PostMatchReport: Codable, Sendable, Equatable {
     public let unlinkedTrackCount: Int
     /// Plain statements of what the report could not cover.
     public let limitations: [String]
+    /// Live suggestion cards raised during the match, with the coach's answer (nil in older reports).
+    public var suggestions: [LiveSuggestionCard]? = nil
 }
 
 public enum PostMatchReportBuilder {
@@ -64,9 +66,12 @@ public enum PostMatchReportBuilder {
         public var secondHalfStart: Double?
         public var intended: FormationTemplate?
         public var playerNames: [UUID: String]
+        public var suggestions: [LiveSuggestionCard]
 
         public init(samples: [PitchSample], dimensions: PitchDimensions, format: TeamFormat, attacksRightFirstHalf: Bool,
-                    secondHalfStart: Double?, intended: FormationTemplate?, playerNames: [UUID: String]) {
+                    secondHalfStart: Double?, intended: FormationTemplate?, playerNames: [UUID: String],
+                    suggestions: [LiveSuggestionCard] = []) {
+            self.suggestions = suggestions
             self.samples = samples; self.dimensions = dimensions; self.format = format
             self.attacksRightFirstHalf = attacksRightFirstHalf; self.secondHalfStart = secondHalfStart
             self.intended = intended; self.playerNames = playerNames
@@ -118,7 +123,8 @@ public enum PostMatchReportBuilder {
         limitations.append("Ball position and possession are not used in this report version.")
         return PostMatchReport(generatedAt: now, engineVersion: PostMatchReport.engineVersion, pitch: d, trackedSeconds: tracked,
                                teamHeatmap: teamHeat, opponentHeatmap: oppHeat, halves: halves, players: players,
-                               unlinkedTrackCount: unlinked, limitations: limitations)
+                               unlinkedTrackCount: unlinked, limitations: limitations,
+                               suggestions: input.suggestions.sorted { $0.t < $1.t })
     }
 
     static func analyseHalf(_ half: Int, samples: [PitchSample], frame: AttackFrame, format: TeamFormat,
